@@ -53,7 +53,7 @@ def _list_datasets(payload):
     return datasets
 
 
-def _read_dataset(payload, path, *, auto_calibration=False):
+def _read_dataset(payload, path, *, auto_calibration=False, allow_uncalibrated=False):
     with h5py.File(io.BytesIO(payload), 'r') as handle:
         obj = handle
         for component in path.strip('/').split('/'):
@@ -64,7 +64,15 @@ def _read_dataset(payload, path, *, auto_calibration=False):
             obj = obj[component]
         if not _dataset_ok(obj):
             raise ValueError('Choose an internal numeric 2D dataset, at most 2048 × 2048.')
-        calibration = calibration_for(obj) if auto_calibration else None
+        calibration = None
+        if auto_calibration:
+            if not is_nxdata_signal(obj):
+                raise ValueError('Not the declared NXdata signal.')
+            try:
+                calibration = calibration_for(obj)
+            except (ValueError, TypeError, OverflowError):
+                if not allow_uncalibrated:
+                    raise
         image = np.asarray(obj[...], dtype=np.float64)
     finite = np.isfinite(image)
     if not finite.any():
@@ -132,6 +140,30 @@ def _preview(image, logarithmic=False):
             'step': step, 'pixels': base64.b64encode(pixels.tobytes()).decode('ascii')}
 
 
+def _image_views(image, kind):
+    """Prepare image and reciprocal-space previews independently of detection."""
+    if kind == 'TEM':
+        # Same transform as Crystal Resolver's pinned implementation.
+        window = np.hanning(image.shape[0])[:, None] * np.hanning(image.shape[1])[None, :]
+        reciprocal = np.abs(np.fft.fftshift(np.fft.fft2((image - image.mean()) * window)))
+    elif kind == 'DP':
+        reciprocal = image
+    else:
+        reciprocal = None
+    return {
+        'shape': list(image.shape),
+        'image': _preview(image),
+        'reciprocal': _preview(reciprocal, logarithmic=True) if reciprocal is not None else None,
+    }
+
+
+def _preview_nexus(payload, dataset):
+    image, calibration = _read_dataset(
+        payload, dataset, auto_calibration=True, allow_uncalibrated=True,
+    )
+    return _image_views(image, calibration['kind'] if calibration else None)
+
+
 def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=False):
     from crystal_resolver.tools import detect_reciprocal_peaks
 
@@ -155,12 +187,6 @@ def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=
             image, kind, pixel_size=(sx, sy), threshold_sigma=sensitivity,
             center_xy=center, infer_beam_stop=False,
         )
-        # Same transform as Crystal Resolver's pinned implementation.
-        if kind == 'TEM':
-            window = np.hanning(image.shape[0])[:, None] * np.hanning(image.shape[1])[None, :]
-            reciprocal = np.abs(np.fft.fftshift(np.fft.fft2((image - image.mean()) * window)))
-        else:
-            reciprocal = image
         strongest = max((max(0., p.intensity) for p in result.peaks), default=0.)
         peaks = [
             {'x': p.x, 'y': p.y, 'qx': p.qx, 'qy': p.qy, 'q': p.q,
@@ -169,8 +195,7 @@ def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=
             for p in result.peaks
         ]
         return {
-            'shape': list(image.shape), 'image': _preview(image),
-            'reciprocal': _preview(reciprocal, logarithmic=True),
+            **_image_views(image, kind),
             'center': list(result.center_xy), 'center_source': result.center_source,
             'peaks': peaks, 'rejected_count': len(result.rejected_peaks),
             'kind': kind, 'pixel_size': [sx, sy], 'sensitivity': sensitivity,
@@ -221,6 +246,12 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 .explorer-footer{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .explorer-footer .demo{margin-left:auto}
 #datasetbox label{font-size:12px;margin-top:8px}
+#calibration{font-size:12px;margin:6px 0 0;overflow-wrap:anywhere}
+.detection-tools{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:10px}
+.detection-tools label{font-size:12px;margin:0 0 4px}
+.detection-tools input{max-width:90px}
+.detection-tools button{margin:0;align-self:flex-end}
+.detection-hint{margin:6px 0 0;font-size:12px}
 @media(max-width:850px){.grid,.plots{grid-template-columns:1fr} main{padding:12px}}
 </style></head>
 <body><main><h1>TEM crystallography</h1><p class="muted">Explore calibrated reciprocal-space peaks from TEM images and diffraction patterns. Powered by Crystal Resolver.</p>
@@ -233,15 +264,13 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <div id="fileList" class="file-list" aria-label="Project folders and NeXus files"><div class="empty">Select a project.</div></div>
 <div class="explorer-footer"><button class="secondary" id="import">+ Import file</button><button class="secondary" id="refreshFolder" title="Refresh current folder" aria-label="Refresh current folder">↻</button><button class="secondary demo" id="demo">Demo</button></div>
 <input id="file" type="file" accept=".nxs,.nx,.h5,.hdf5" hidden>
+<p id="calibration" class="muted">Calibration is read from the NXdata signal and its physical axes.</p>
 </details>
 <div id="datasetbox" hidden><label for="dataset">NXdata signal</label><select id="dataset"></select></div>
 </section>
-<section class="card"><h2>2. Calibration and detection</h2><p id="calibration" class="muted">Calibration is read from the NXdata signal and its physical axes.</p>
-<label for="sensitivity">Detection threshold (σ)</label><input id="sensitivity" type="number" min="3" max="30" step="0.5" value="5">
-<button id="analyze">Detect peaks</button><p id="status" role="status" class="muted small">Ready.</p></section>
-<section class="card"><h2>3. Select reflections</h2><label for="threshold">Relative signal ≥ <span id="thresholdLabel">10⁻³</span></label><input id="threshold" type="range" min="-8" max="0" step="0.1" value="-3"><p class="small muted">Logarithmic filter on detected peaks. No recalculation; original results are retained.</p><button class="secondary" id="reset">Reset manual selection</button><button class="secondary" id="export" disabled>Export selected CSV</button><button class="secondary" id="exportJson" disabled>Export analysis JSON</button><button id="save" disabled>Save analysis to NOMAD project</button><p id="saved" class="small muted"></p></section>
+<section class="card"><h2>2. Select reflections</h2><label for="threshold">Relative signal ≥ <span id="thresholdLabel">10⁻³</span></label><input id="threshold" type="range" min="-8" max="0" step="0.1" value="-3"><p class="small muted">Logarithmic filter on detected peaks. No recalculation; original results are retained.</p><button class="secondary" id="reset">Reset manual selection</button><button class="secondary" id="export" disabled>Export selected CSV</button><button class="secondary" id="exportJson" disabled>Export analysis JSON</button><button id="save" disabled>Save analysis to NOMAD project</button><p id="saved" class="small muted"></p></section>
 </aside><div>
-<section class="card"><div class="plots"><div><h2>Input image</h2><canvas id="original" width="256" height="256"></canvas></div><div><h2>Reciprocal space <span class="muted small">(log contrast)</span></h2><canvas id="fft" width="256" height="256"></canvas></div></div><p id="summary" class="muted">Run an analysis to display the image and reflections.</p></section>
+<section class="card"><div class="plots"><div><h2>Input image</h2><canvas id="original" width="256" height="256"></canvas></div><div><h2>Reciprocal space <span class="muted small">(log contrast)</span></h2><canvas id="fft" width="256" height="256"></canvas><div class="detection-tools"><div><label for="sensitivity" title="Threshold in robust standard deviations above the median detector response.">Peak threshold (σ)</label><input id="sensitivity" type="number" min="3" max="30" step="0.5" value="5"></div><button id="analyze">Detect peaks</button></div><p class="muted detection-hint">Higher σ rejects weaker peak candidates.</p></div></div><p id="summary" class="muted">Select an image to preview it.</p><p id="status" role="status" class="muted small">Ready.</p></section>
 <section class="card"><h2>Detected reflections <span class="stat" id="count"></span></h2><p class="muted small">q = 1/d; reciprocal coordinates are in Å⁻¹ and distances are in Å. Uncheck a reflection to exclude it from the exported selection.</p><div class="scroll"><table><thead><tr><th>Use</th><th>qx</th><th>qy</th><th>q</th><th>d (Å)</th><th>Relative signal</th><th>Friedel</th></tr></thead><tbody id="peaks"></tbody></table></div></section>
 </div></div></main>
 <script>
@@ -249,7 +278,7 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 const $=id=>document.getElementById(id);
 const root=new URL(window.location.pathname.replace(/\/?$/, '/'),window.location.origin);
 const apiBase=window.location.pathname.replace(/\/dashboards\/[^/]+\/?$/, '')+'/api/v1';
-let blob=null, result=null, excluded=new Set(), sourceMeta=null;
+let blob=null, result=null, views=null, excluded=new Set(), sourceMeta=null;
 let projects=[], folder='', datasets=[], busy=false, demoMode=false;
 const maxBytes=64*1024*1024;
 const nexusName=name=>/\.(nxs|nx|h5|hdf5)$/i.test(name);
@@ -296,20 +325,27 @@ function setControls(){
   $('import').disabled=busy||!p?.writable;
   $('refreshFolder').disabled=busy||!p;
   for(const node of document.querySelectorAll('#fileList button,#folderpath button'))node.disabled=busy;
-  $('analyze').disabled=busy||(!demoMode&&(!blob||!d?.calibration));
+  $('analyze').disabled=busy||!views||(!demoMode&&(!blob||!d?.calibration));
   $('export').disabled=busy||!result||!result.peaks.some(selected);
   $('exportJson').disabled=busy||!result;
   $('save').disabled=busy||!result||!p?.writable||result.source?.upload_id!==p.upload_id;
   updateContext();
 }
+function drawViews(){
+  for(const [id,preview] of [['original',views?.image],['fft',views?.reciprocal]]){
+    const c=$(id);
+    if(preview)draw(id,preview);
+    else c.getContext('2d').clearRect(0,0,c.width,c.height);
+  }
+}
 function clearResult(){
   result=null;excluded.clear();$('peaks').replaceChildren();$('count').textContent='';$('saved').textContent='';
-  $('summary').textContent='Run an analysis to display the image and reflections.';
-  for(const id of ['original','fft']){const c=$(id);c.getContext('2d').clearRect(0,0,c.width,c.height)}
-  setControls();
+  $('summary').textContent=views?views.shape.join(' × ')+' original pixels · '+(views.reciprocal?'Ready for peak detection.':'Calibration unavailable; image preview only.'):'Select an image to preview it.';
+  drawViews();setControls();
 }
+function clearViews(){views=null;clearResult()}
 function clearSource(){
-  blob=null;sourceMeta=null;datasets=[];demoMode=false;
+  blob=null;sourceMeta=null;datasets=[];demoMode=false;views=null;
   $('datasetbox').hidden=true;$('dataset').replaceChildren();
   $('calibration').textContent='Calibration is read from the NXdata signal and its physical axes.';clearResult();
 }
@@ -394,13 +430,14 @@ async function listFolder(path){
   status(p?'Double-click a folder or file.':'Select a project.');
   setControls();
 }
-function useDemo(){
+async function useDemo(){
   clearSource();demoMode=true;
   $('calibration').textContent='Synthetic TEM: 0.2 Å/pixel on both axes.';
-  $('explorer').open=false;status('Synthetic example ready.');setControls();
+  $('explorer').open=false;
+  await loadViews();
 }
 function showCalibration(){
-  clearResult();
+  clearViews();
   const d=currentDataset(),cal=d?.calibration;
   if(!cal){
     $('calibration').textContent=d?.calibration_error||'No calibrated NXdata signal selected.';
@@ -413,6 +450,19 @@ function showCalibration(){
   $('datasetbox').hidden=datasets.length<=1;
   setControls();
 }
+async function loadViews(){
+  clearViews();
+  if(!demoMode&&(!blob||!currentDataset()))return;
+  status('Preparing image preview…');
+  const q=new URLSearchParams();
+  if(!demoMode)q.set('dataset',$('dataset').value);
+  views=await json(new URL((demoMode?'preview_demo':'preview_nexus')+'?'+q,root),{
+    method:'POST',...(demoMode?{}:{body:blob,headers:{'Content-Type':'application/octet-stream'}})
+  });
+  clearResult();
+  status(demoMode||currentDataset()?.calibration?'Image loaded.':'Image loaded; '+(currentDataset()?.calibration_error||'calibration unavailable.'),!demoMode&&!currentDataset()?.calibration);
+}
+$('dataset').onchange=()=>guarded(async()=>{showCalibration();await loadViews()});
 async function putFile(projectId,dir,name,data){
   const q=new URLSearchParams({file_name:name,overwrite_if_exists:'false',auto_decompress:'false'});
   await request(apiBase+'/uploads/'+encodeURIComponent(projectId)+'/raw/'+encPath(dir)+'?'+q,{method:'PUT',body:data,headers:{'Content-Type':'application/octet-stream'}});
@@ -425,7 +475,7 @@ $('refreshFolder').onclick=()=>guarded(()=>listFolder(folder));
 $('import').onclick=()=>{$('file').value='';$('file').click()};
 $('file').onchange=()=>{const file=$('file').files[0];if(file)guarded(()=>openFile(null,file))};
 $('demo').onclick=()=>guarded(useDemo);
-$('dataset').onchange=showCalibration;$('sensitivity').onchange=clearResult;
+$('sensitivity').onchange=()=>{if(result){clearResult();status('Peak threshold changed. Detect peaks again.')}};
 async function openFile(info,localFile=null){
   const p=selectedProject();
   if(!p)throw Error('Choose a project.');
@@ -460,8 +510,10 @@ async function openFile(info,localFile=null){
   if(first)$('dataset').value=first.path;
   else if(signals.length===1)$('dataset').value=signals[0].path;
   showCalibration();
-  if(first)$('explorer').open=false;
-  status(first?'Dataset ready.':'No supported physical calibration in this file.',!first);
+  if(currentDataset()){
+    await loadViews();
+    $('explorer').open=false;
+  }else status('Select an NXdata signal to display it.');
 }
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}
@@ -534,6 +586,18 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
                 return await run_in_threadpool(_analyze, image, kind, sx, sy, sensitivity, cx=cx, cy=cy)
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise HTTPException(400, 'Invalid dataset or analysis parameters: ' + str(exc)) from exc
+
+        @app.post('/preview_demo', dependencies=[Depends(login)])
+        def preview_demo():
+            return _image_views(_demo(), 'TEM')
+
+        @app.post('/preview_nexus', dependencies=[Depends(login)])
+        async def preview_nexus(request: Request, dataset: str):
+            payload = await _payload(request)
+            try:
+                return await run_in_threadpool(_preview_nexus, payload, dataset)
+            except (OSError, ValueError, RuntimeError, KeyError) as exc:
+                raise HTTPException(400, 'Cannot preview NXdata signal: ' + str(exc)) from exc
 
         @app.post('/analyze_nexus', dependencies=[Depends(login)])
         async def analyze_nexus(request: Request, dataset: str, sensitivity: float = 5):

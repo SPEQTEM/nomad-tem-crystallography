@@ -3,6 +3,7 @@
 import h5py
 import numpy as np
 from pint import UnitRegistry
+from pint.errors import PintError
 
 _UREG = UnitRegistry()
 
@@ -43,7 +44,7 @@ def _read_axis(group, name, size):
         else:
             raise ValueError(f'Unsupported calibration units: {units}')
         values = quantity.to(target).magnitude
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (PintError, ValueError, TypeError, AttributeError) as exc:
         raise ValueError(f'Cannot convert axis {name} units {units!r}.') from exc
     step = float((values[-1] - values[0]) / (size - 1))
     if not np.isfinite(step) or step == 0 or not np.allclose(

@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 from nomad.config.models.plugins import DashboardEntryPoint
 from starlette.concurrency import run_in_threadpool
 
-from nomad_tem_crystallography.dashboards.nxdata import calibration_for, is_nxdata_signal
+from .nxdata import calibration_for, is_nxdata_signal
 
 MAX_BYTES = 64 * 1024**2
 MAX_SIDE = 2048

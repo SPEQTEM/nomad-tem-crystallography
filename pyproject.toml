@@ -27,6 +27,9 @@ license = { file = "LICENSE" }
 dependencies = [
     "nomad-lab>=2.0.1",
     "fastapi",
+    "h5py",
+    "numpy",
+    "pint",
     "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@4ef59077388e85299d0c85c7fd6d13b4954276e9"
 ]
 

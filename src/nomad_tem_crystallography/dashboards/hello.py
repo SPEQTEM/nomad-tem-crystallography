@@ -90,7 +90,7 @@ def _preview(image, logarithmic=False):
             'step': step, 'pixels': base64.b64encode(pixels.tobytes()).decode('ascii')}
 
 
-def _analyze(image, kind, sx, sy, sensitivity, cx=None, cy=None):
+def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None):
     from crystal_resolver.tools import detect_reciprocal_peaks
 
     if kind not in ('TEM', 'DP'):
@@ -238,12 +238,12 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
                 raise HTTPException(400, 'Unable to read a supported HDF5/NeXus file.') from exc
 
         @app.post('/analyze', dependencies=[Depends(login)])
-        async def analyze(request: Request, dataset: str, kind: str, sx: float, sy: float,
+        async def analyze(request: Request, *, dataset: str, kind: str, sx: float, sy: float,
                           sensitivity: float = 5, cx: float | None = None, cy: float | None = None):
             payload = await _payload(request)
             try:
                 image = await run_in_threadpool(_read_image, payload, dataset)
-                return await run_in_threadpool(_analyze, image, kind, sx, sy, sensitivity, cx, cy)
+                return await run_in_threadpool(_analyze, image, kind, sx, sy, sensitivity, cx=cx, cy=cy)
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise HTTPException(400, 'Invalid dataset or analysis parameters: ' + str(exc)) from exc
 

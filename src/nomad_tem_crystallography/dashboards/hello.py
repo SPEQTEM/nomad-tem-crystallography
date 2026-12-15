@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 from nomad.config.models.plugins import DashboardEntryPoint
 from starlette.concurrency import run_in_threadpool
 
-from nomad_tem_crystallography.dashboards.nxdata import calibration_for
+from nomad_tem_crystallography.dashboards.nxdata import calibration_for, is_nxdata_signal
 
 MAX_BYTES = 64 * 1024**2
 MAX_SIDE = 2048
@@ -42,7 +42,7 @@ def _list_datasets(payload):
                         'dtype': str(obj.dtype)}
                 # Retain the generic HDF5 listing API, but identify calibrated
                 # NXdata signals separately for the dashboard's automatic mode.
-                if obj.parent.attrs.get('NX_class') in ('NXdata', b'NXdata'):
+                if is_nxdata_signal(obj):
                     try:
                         item['calibration'] = calibration_for(obj)
                     except (ValueError, TypeError, OverflowError) as exc:
@@ -92,6 +92,12 @@ def _analyze_nexus(payload, dataset, sensitivity):
         peak['qy'] *= ysign
     result['calibration'] = calibration
     result['source_sha256'] = hashlib.sha256(payload).hexdigest()
+    result['algorithm'] = {
+        'name': 'Crystal Resolver',
+        'revision': '4ef59077388e85299d0c85c7fd6d13b4954276e9',
+        'infer_beam_stop': False,
+        'fft_window': 'Hann' if calibration['kind'] == 'TEM' else None,
+    }
     if center is not None:
         result['center_source'] = 'NXdata reciprocal axes (zero coordinate)'
     return result

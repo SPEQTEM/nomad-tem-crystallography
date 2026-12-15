@@ -3,6 +3,7 @@
 # ruff: noqa: PLR0913, PLR2004, PLR0911, PLR0912, PLR0915
 
 import base64
+import hashlib
 import io
 import threading
 
@@ -12,6 +13,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from nomad.config.models.plugins import DashboardEntryPoint
 from starlette.concurrency import run_in_threadpool
+
+from nomad_tem_crystallography.dashboards.nxdata import calibration_for
 
 MAX_BYTES = 64 * 1024**2
 MAX_SIDE = 2048
@@ -35,14 +38,22 @@ def _list_datasets(payload):
     with h5py.File(io.BytesIO(payload), 'r') as handle:
         def visit(name, obj):
             if _dataset_ok(obj):
-                datasets.append({'path': '/' + name, 'shape': list(obj.shape),
-                                 'dtype': str(obj.dtype)})
+                item = {'path': '/' + name, 'shape': list(obj.shape),
+                        'dtype': str(obj.dtype)}
+                # Retain the generic HDF5 listing API, but identify calibrated
+                # NXdata signals separately for the dashboard's automatic mode.
+                if obj.parent.attrs.get('NX_class') in ('NXdata', b'NXdata'):
+                    try:
+                        item['calibration'] = calibration_for(obj)
+                    except (ValueError, TypeError, OverflowError) as exc:
+                        item['calibration_error'] = str(exc)
+                datasets.append(item)
 
         handle.visititems(visit)
     return datasets
 
 
-def _read_image(payload, path):
+def _read_dataset(payload, path, *, auto_calibration=False):
     with h5py.File(io.BytesIO(payload), 'r') as handle:
         obj = handle
         for component in path.strip('/').split('/'):
@@ -53,12 +64,37 @@ def _read_image(payload, path):
             obj = obj[component]
         if not _dataset_ok(obj):
             raise ValueError('Choose an internal numeric 2D dataset, at most 2048 × 2048.')
+        calibration = calibration_for(obj) if auto_calibration else None
         image = np.asarray(obj[...], dtype=np.float64)
     finite = np.isfinite(image)
     if not finite.any():
         raise ValueError('The selected dataset contains no finite values.')
     image[~finite] = np.median(image[finite])
-    return image
+    return image, calibration
+
+
+def _read_image(payload, path):
+    return _read_dataset(payload, path)[0]
+
+
+def _analyze_nexus(payload, dataset, sensitivity):
+    image, calibration = _read_dataset(payload, dataset, auto_calibration=True)
+    sx, sy = calibration['pixel_size']
+    center = calibration['center_xy']
+    result = _analyze(
+        image, calibration['kind'], sx, sy, sensitivity,
+        cx=center[0] if center else None, cy=center[1] if center else None,
+        auto_center=True,
+    )
+    xsign, ysign = calibration['axis_sign']
+    for peak in result['peaks']:
+        peak['qx'] *= xsign
+        peak['qy'] *= ysign
+    result['calibration'] = calibration
+    result['source_sha256'] = hashlib.sha256(payload).hexdigest()
+    if center is not None:
+        result['center_source'] = 'NXdata reciprocal axes (zero coordinate)'
+    return result
 
 
 def _demo():
@@ -90,7 +126,7 @@ def _preview(image, logarithmic=False):
             'step': step, 'pixels': base64.b64encode(pixels.tobytes()).decode('ascii')}
 
 
-def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None):
+def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=False):
     from crystal_resolver.tools import detect_reciprocal_peaks
 
     if kind not in ('TEM', 'DP'):
@@ -100,7 +136,7 @@ def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None):
     if not 3 <= sensitivity <= 30:
         raise ValueError('Sensitivity must be between 3 and 30.')
     center = None
-    if kind == 'DP':
+    if kind == 'DP' and not (auto_center and cx is None and cy is None):
         if cx is None or cy is None or not (
             0 <= cx < image.shape[1] and 0 <= cy < image.shape[0]
         ):
@@ -246,6 +282,14 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
                 return await run_in_threadpool(_analyze, image, kind, sx, sy, sensitivity, cx=cx, cy=cy)
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise HTTPException(400, 'Invalid dataset or analysis parameters: ' + str(exc)) from exc
+
+        @app.post('/analyze_nexus', dependencies=[Depends(login)])
+        async def analyze_nexus(request: Request, dataset: str, sensitivity: float = 5):
+            payload = await _payload(request)
+            try:
+                return await run_in_threadpool(_analyze_nexus, payload, dataset, sensitivity)
+            except (OSError, ValueError, RuntimeError, KeyError) as exc:
+                raise HTTPException(400, 'Invalid NXdata calibration or analysis parameters: ' + str(exc)) from exc
 
         return app
 

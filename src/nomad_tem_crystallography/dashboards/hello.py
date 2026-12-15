@@ -105,7 +105,7 @@ def _analyze_nexus(payload, dataset, sensitivity):
     result['source_sha256'] = hashlib.sha256(payload).hexdigest()
     result['algorithm'] = {
         'name': 'Crystal Resolver',
-        'revision': '4ef59077388e85299d0c85c7fd6d13b4954276e9',
+        'revision': '4cff42ff9320f4f3b7d276b29c17c53825c93ebe',
         'infer_beam_stop': False,
         'fft_window': 'Hann' if calibration['kind'] == 'TEM' else None,
     }

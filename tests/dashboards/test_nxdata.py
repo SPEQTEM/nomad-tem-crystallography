@@ -13,6 +13,7 @@ from nomad_tem_crystallography.dashboards.hello import (
     _analyze_nexus,
     _demo,
     _list_datasets,
+    _preview_nexus,
     hello_dashboard_entry_point,
 )
 
@@ -105,3 +106,34 @@ def test_automatic_endpoint():
         np.testing.assert_allclose(response.json()['pixel_size'], [0.2, 0.3], rtol=1e-5)
         response = client.post('/analyze_nexus', params={'dataset': SIGNAL}, content=nexus_image(bad_units=True))
         assert response.status_code == 400
+
+
+def test_preview_independent_of_peak_detection():
+    payload = nexus_image()
+    preview = _preview_nexus(payload, SIGNAL)
+    assert 'peaks' not in preview
+    assert preview['shape'] == [256, 256]
+    assert preview['image']['width'] == 256
+    assert preview['reciprocal']['width'] == 256
+    result = _analyze_nexus(payload, SIGNAL, 5)
+    assert preview['image'] == result['image']
+    assert preview['reciprocal'] == result['reciprocal']
+
+
+def test_uncalibrated_signal_can_still_be_previewed():
+    preview = _preview_nexus(nexus_image(bad_units=True), SIGNAL)
+    assert preview['image']['width'] == 256
+    assert preview['reciprocal'] is None
+
+
+def test_preview_endpoints():
+    app = hello_dashboard_entry_point.load()
+    app.dependency_overrides[app.state.login_dependency] = lambda: None
+    with TestClient(app) as client:
+        response = client.post('/preview_nexus', params={'dataset': SIGNAL}, content=nexus_image())
+        assert response.status_code == 200
+        assert 'peaks' not in response.json()
+        assert response.json()['reciprocal'] is not None
+        response = client.post('/preview_demo')
+        assert response.status_code == 200
+        assert response.json()['image']['width'] == 256

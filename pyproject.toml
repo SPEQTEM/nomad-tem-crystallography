@@ -25,7 +25,7 @@ maintainers = [
 ]
 license = { file = "LICENSE" }
 dependencies = [
-    "nomad-lab>=1.4.3",
+    "nomad-lab>=2.0.1",
     "fastapi",
     "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@4ef59077388e85299d0c85c7fd6d13b4954276e9"
 ]
@@ -35,6 +35,7 @@ Repository = "https://github.com/SPEQTEM/nomad-tem-crystallography"
 
 [project.optional-dependencies]
 dev = [
+    "nomad-lab[infrastructure]>=2.0.1",
     "ruff",
     "pytest",
     "structlog",

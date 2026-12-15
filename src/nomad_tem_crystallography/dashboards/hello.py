@@ -202,21 +202,40 @@ main{max-width:1450px;margin:auto;padding:24px} h1{font-size:27px;margin:0 0 5px
 label{display:block;font-weight:600;margin:12px 0 5px} input,select,button{font:inherit} input:not([type=checkbox]),select{width:100%;padding:8px;border:1px solid var(--line);border-radius:5px;background:white;color:var(--ink)}
 button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;background:var(--accent);color:white;cursor:pointer;margin-top:12px} button.secondary{background:white;color:var(--accent)} button:disabled{opacity:.5;cursor:default}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px} .plots{display:grid;grid-template-columns:1fr 1fr;gap:16px} canvas{width:100%;height:auto;background:#111;display:block;image-rendering:pixelated} .stat{font-weight:600;color:var(--accent)} .error{color:#a42626} .scroll{overflow:auto;max-height:400px} table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums} th,td{padding:8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap} th{position:sticky;top:0;background:#f0f4f7} th:first-child,td:first-child{text-align:center} .small{font-size:12px} [hidden]{display:none!important}
+.source-card{padding:12px 14px}
+.explorer summary{cursor:pointer;min-width:0;font-weight:600;overflow-wrap:anywhere;padding:3px 0}
+#contextTitle{font-size:14px} #contextMeta{display:block;font-weight:400;font-size:12px;margin:3px 0 0 16px}
+.project-row{display:flex;align-items:center;gap:6px;margin-top:12px}.project-row select{min-width:0;flex:1}
+.explorer button{margin:0;padding:5px 8px;font-size:12px;white-space:nowrap}
+.explorer button.secondary{border-color:var(--line)}
+.breadcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:8px 0;min-height:28px}
+.breadcrumb button{border:0;background:transparent;color:var(--accent);white-space:normal;overflow-wrap:anywhere}
+.breadcrumb button.up{border:1px solid var(--line);margin-right:4px;padding:4px 8px}
+.file-list{height:180px;overflow:auto;border:1px solid var(--line);border-radius:5px;background:white;padding:3px}
+.explorer .file-row{width:100%;display:flex;align-items:center;gap:8px;text-align:left;background:white;color:var(--ink);border:1px solid transparent;border-radius:3px;white-space:nowrap}
+.file-row:hover,.file-row:focus-visible{background:#edf5f8;border-color:var(--line)}
+.file-row[aria-pressed=true]{background:#e2f0f5;border-color:#a7cedc}
+.file-row .filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.file-row svg{width:16px;height:16px;flex-shrink:0;stroke:var(--accent)}
+.file-list .empty{padding:10px 6px;font-size:12px;color:var(--muted)}
+.explorer-footer{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.explorer-footer .demo{margin-left:auto}
+#datasetbox label{font-size:12px;margin-top:8px}
 @media(max-width:850px){.grid,.plots{grid-template-columns:1fr} main{padding:12px}}
 </style></head>
 <body><main><h1>TEM crystallography</h1><p class="muted">Explore calibrated reciprocal-space peaks from TEM images and diffraction patterns. Powered by Crystal Resolver.</p>
 <div class="grid"><aside>
-<section class="card"><h2>1. Data source</h2>
-<label for="project">NOMAD project</label><select id="project"><option value="">Select a project</option></select>
-<button class="secondary" id="refreshProjects">Refresh projects</button><p class="muted small" id="projectinfo">Choose an existing NOMAD upload.</p>
-<label for="source">Source</label><select id="source"><option value="nomad">File already in this project</option><option value="local">Import local NeXus into this project</option><option value="demo">Synthetic TEM example</option></select>
-<div id="nomad"><label>Folder</label><div class="small muted" id="folderpath">/</div>
-<button class="secondary" id="up">Parent folder</button><label for="folders">Subfolders</label><select id="folders"><option value="">Select a folder</option></select>
-<label for="files">NeXus / HDF5 files</label><select id="files"><option value="">Select a file</option></select></div>
-<div id="local" hidden><label for="file">Local NeXus / HDF5</label><input id="file" type="file" accept=".nxs,.nx,.h5,.hdf5"><p class="muted small">Import preserves the source file in the selected writable project.</p></div>
-<button class="secondary" id="load">Open selected file</button>
+<section class="card source-card">
+<details id="explorer" class="explorer" open>
+<summary id="context" title="Browse NOMAD files"><span id="contextTitle">1. NOMAD project / file</span><span id="contextMeta" class="muted" hidden></span></summary>
+<div class="project-row"><select id="project" aria-label="NOMAD project"><option value="">Select a project</option></select><button class="secondary" id="refreshProjects" aria-label="Refresh projects" title="Refresh projects">↻</button></div>
+<nav class="breadcrumb" aria-label="Folder path"><button class="secondary up" id="up" aria-label="Parent folder" title="Parent folder">↑</button><span id="folderpath"></span></nav>
+<div id="fileList" class="file-list" aria-label="Project folders and NeXus files"><div class="empty">Select a project.</div></div>
+<div class="explorer-footer"><button class="secondary" id="import">+ Import file</button><button class="secondary" id="refreshFolder" title="Refresh current folder" aria-label="Refresh current folder">↻</button><button class="secondary demo" id="demo">Demo</button></div>
+<input id="file" type="file" accept=".nxs,.nx,.h5,.hdf5" hidden>
+</details>
 <div id="datasetbox" hidden><label for="dataset">NXdata signal</label><select id="dataset"></select></div>
-<p class="muted small" id="sourceinfo">Choose a project and open a NeXus file.</p></section>
+</section>
 <section class="card"><h2>2. Calibration and detection</h2><p id="calibration" class="muted">Calibration is read from the NXdata signal and its physical axes.</p>
 <label for="sensitivity">Detection threshold (σ)</label><input id="sensitivity" type="number" min="3" max="30" step="0.5" value="5">
 <button id="analyze">Detect peaks</button><p id="status" role="status" class="muted small">Ready.</p></section>
@@ -231,7 +250,7 @@ const $=id=>document.getElementById(id);
 const root=new URL(window.location.pathname.replace(/\/?$/, '/'),window.location.origin);
 const apiBase=window.location.pathname.replace(/\/dashboards\/[^/]+\/?$/, '')+'/api/v1';
 let blob=null, result=null, excluded=new Set(), sourceMeta=null;
-let projects=[], folder='', availableFiles=new Map(), datasets=[], busy=false;
+let projects=[], folder='', datasets=[], busy=false, demoMode=false;
 const maxBytes=64*1024*1024;
 const nexusName=name=>/\.(nxs|nx|h5|hdf5)$/i.test(name);
 const encPath=path=>path.split('/').map(encodeURIComponent).join('/');
@@ -253,15 +272,35 @@ function optionList(id,placeholder,items,makeLabel,makeValue){
   const select=$(id);select.replaceChildren(new Option(placeholder,''));
   for(const item of items)select.add(new Option(makeLabel(item),makeValue(item)));
 }
+function updateContext(){
+  const p=selectedProject(),d=currentDataset(),cal=d?.calibration;
+  const title=$('contextTitle'),meta=$('contextMeta');
+  if(demoMode){
+    title.textContent='Synthetic TEM example';title.title='';
+    meta.textContent='256 × 256 px · 0.2 Å/px · TEM';meta.hidden=false;
+  }else if(sourceMeta){
+    const path=sourceMeta.path;
+    title.textContent=(p?.upload_name||p?.upload_id||'NOMAD')+' / '+path.split('/').pop();
+    title.title=path;
+    meta.textContent=d?d.shape.join(' × ')+' px'+(cal?' · '+cal.pixel_size.map(v=>v.toPrecision(4)).join(' × ')+' '+(cal.kind==='TEM'?'Å/px':'Å⁻¹/px')+' · '+cal.kind:' · Calibration unavailable'):'Select a signal';
+    meta.hidden=false;
+  }else{
+    title.textContent=p?(p.upload_name||p.upload_id)+(p.writable?'':' (read only)'):'1. NOMAD project / file';
+    title.title='';meta.hidden=true;
+  }
+}
 function setControls(){
-  const s=$('source').value,p=selectedProject(),d=currentDataset(),demo=s==='demo';
-  for(const id of ['project','refreshProjects','source','file','folders','files','dataset','sensitivity'])$(id).disabled=busy;
+  const p=selectedProject(),d=currentDataset();
+  for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset'])$(id).disabled=busy;
   $('up').disabled=busy||!folder||!p;
-  $('load').disabled=busy||!p||(s==='local'?(!p.writable||!$('file').files[0]):!availableFiles.has($('files').value));
-  $('analyze').disabled=busy||(!demo&&(!blob||!d?.calibration));
+  $('import').disabled=busy||!p?.writable;
+  $('refreshFolder').disabled=busy||!p;
+  for(const node of document.querySelectorAll('#fileList button,#folderpath button'))node.disabled=busy;
+  $('analyze').disabled=busy||(!demoMode&&(!blob||!d?.calibration));
   $('export').disabled=busy||!result||!result.peaks.some(selected);
   $('exportJson').disabled=busy||!result;
   $('save').disabled=busy||!result||!p?.writable||result.source?.upload_id!==p.upload_id;
+  updateContext();
 }
 function clearResult(){
   result=null;excluded.clear();$('peaks').replaceChildren();$('count').textContent='';$('saved').textContent='';
@@ -270,7 +309,8 @@ function clearResult(){
   setControls();
 }
 function clearSource(){
-  blob=null;sourceMeta=null;datasets=[];$('datasetbox').hidden=true;$('dataset').replaceChildren();
+  blob=null;sourceMeta=null;datasets=[];demoMode=false;
+  $('datasetbox').hidden=true;$('dataset').replaceChildren();
   $('calibration').textContent='Calibration is read from the NXdata signal and its physical axes.';clearResult();
 }
 async function guarded(fn){
@@ -278,43 +318,82 @@ async function guarded(fn){
   try{await fn()}catch(e){status(e.message,true)}finally{busy=false;setControls()}
 }
 async function refreshProjects(){
-  const previous=$('project').value;
-  clearSource();status('Loading NOMAD projects…');
+  const previous=$('project').value,previousFolder=folder;
+  status('Loading NOMAD projects…');
   const common=[['order_by','upload_create_time'],['order','desc']];
   const all=await paged('/uploads',common,d=>d.data||[]);
   const writable=await paged('/uploads',[...common,['roles','main_author'],['roles','coauthor'],['is_published','false']],d=>d.data||[]);
   const ids=new Set(writable.filter(p=>!p.published).map(p=>p.upload_id));
   projects=all.map(p=>({...p,writable:ids.has(p.upload_id)&&!p.published}));
   optionList('project','Select a project',projects,p=>(p.upload_name||p.upload_id)+(p.writable?'':' (read only)'),p=>p.upload_id);
-  if(projects.some(p=>p.upload_id===previous))$('project').value=previous;
-  await applyMode();status(projects.length?'Projects loaded.':'No accessible NOMAD projects.');
+  if(projects.some(p=>p.upload_id===previous)){
+    $('project').value=previous;await listFolder(previousFolder);
+  }else{
+    if(!demoMode)clearSource();
+    await listFolder('');
+  }
+  status(projects.length?'Projects loaded.':'No accessible NOMAD projects.');
+}
+// Reusable explorer primitives. File filtering and opening are independent
+// of the file-list renderer, so a later CIF selector can use the same UI.
+async function projectDirectory(projectId,path,accept){
+  const items=await paged('/uploads/'+encodeURIComponent(projectId)+'/rawdir/'+encPath(path),[],d=>d.directory_metadata?.content||[]);
+  return items.filter(x=>!x.is_file||accept(x.name)).sort((a,b)=>Number(a.is_file)-Number(b.is_file)||a.name.localeCompare(b.name));
+}
+function browserBreadcrumb(target,path,onNavigate){
+  target.replaceChildren();
+  function add(label,destination){
+    const button=document.createElement('button');button.type='button';button.textContent=label;
+    button.title='/'+destination;button.onclick=()=>onNavigate(destination);target.append(button);
+  }
+  add('/', '');
+  let current='';
+  for(const part of path.split('/').filter(Boolean)){
+    const separator=document.createElement('span');separator.textContent='/';separator.className='muted';target.append(separator);
+    current=current?current+'/'+part:part;add(part,current);
+  }
+}
+function browserIcon(isFile){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke-width','1.6');svg.setAttribute('aria-hidden','true');
+  const shape=document.createElementNS('http://www.w3.org/2000/svg','path');
+  shape.setAttribute('d',isFile?'M6 3h8l4 4v14H6z M14 3v5h5':'M3 5h7l2 3h9v12H3z');
+  svg.append(shape);return svg;
+}
+function browserRows(target,items,onSelect,onOpen,emptyText,activeName){
+  target.replaceChildren();
+  if(!items.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=emptyText;target.append(empty);return}
+  for(const item of items){
+    const row=document.createElement('button');row.type='button';row.className='file-row';row.title=item.name;
+    row.setAttribute('aria-pressed',String(item.is_file&&item.name===activeName));
+    const label=document.createElement('span');label.className='filename';label.textContent=item.name;
+    row.append(browserIcon(item.is_file),label);
+    row.onclick=()=>onSelect(row,item);
+    row.ondblclick=()=>onOpen(item);
+    row.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();onOpen(item)}};
+    // Touch interfaces do not reliably generate a double-click.
+    row.onpointerup=e=>{if(e.pointerType==='touch'){e.preventDefault();onOpen(item)}};
+    target.append(row);
+  }
 }
 async function listFolder(path){
-  const p=selectedProject();clearSource();folder=path;availableFiles=new Map();
-  optionList('folders','Select a folder',[],x=>x,x=>x);optionList('files','Select a file',[],x=>x,x=>x);
-  $('folderpath').textContent='/'+folder;
-  if(!p)return;
-  status('Listing project files…');
-  const items=await paged('/uploads/'+encodeURIComponent(p.upload_id)+'/rawdir/'+encPath(path),[],d=>d.directory_metadata?.content||[]);
-  const dirs=items.filter(x=>!x.is_file).sort((a,b)=>a.name.localeCompare(b.name));
-  const files=items.filter(x=>x.is_file&&nexusName(x.name)).sort((a,b)=>a.name.localeCompare(b.name));
-  availableFiles=new Map(files.map(x=>[x.name,x]));
-  optionList('folders','Select a folder',dirs,x=>x.name,x=>x.name);
-  optionList('files','Select a file',files,x=>x.name,x=>x.name);
-  $('sourceinfo').textContent=files.length+' NeXus/HDF5 file(s) in this folder.';
-  status('Select a file or open a subfolder.');
+  const p=selectedProject();
+  const items=p?await projectDirectory(p.upload_id,path,nexusName):[];
+  folder=path;
+  browserBreadcrumb($('folderpath'),path,destination=>guarded(()=>listFolder(destination)));
+  const activeName=sourceMeta&&p&&sourceMeta.upload_id===p.upload_id&&sourceMeta.path.split('/').slice(0,-1).join('/')===path?sourceMeta.path.split('/').pop():null;
+  browserRows($('fileList'),items,(row)=>{
+    for(const node of $('fileList').querySelectorAll('button'))node.setAttribute('aria-pressed','false');
+    row.setAttribute('aria-pressed','true');
+  },item=>guarded(()=>item.is_file?openFile(item):listFolder(path?path+'/'+item.name:item.name)),
+  p?'No folders or NeXus files.':'Select a project.',activeName);
+  status(p?'Double-click a folder or file.':'Select a project.');
+  setControls();
 }
-async function applyMode(){
-  const s=$('source').value,p=selectedProject();clearSource();
-  $('local').hidden=s!=='local';$('nomad').hidden=s!=='nomad';$('load').hidden=s==='demo';
-  $('load').textContent=s==='local'?'Import into project & open':'Open selected file';
-  $('projectinfo').textContent=p?(p.writable?'Writable project: ':'Read-only project: ')+p.upload_id:'Select an existing NOMAD project.';
-  if(s==='demo'){
-    $('calibration').textContent='Synthetic TEM: 0.2 Å/pixel on both axes.';
-    $('sourceinfo').textContent='Known frequencies: 0.3125 and 0.46875 Å⁻¹.';
-    status('Ready.');
-  }else if(s==='nomad'){await listFolder('')}
-  else{$('sourceinfo').textContent=p?.writable?'Choose a file to import.':'Choose an unpublished project with write access.';status('Choose a local file.')}
+function useDemo(){
+  clearSource();demoMode=true;
+  $('calibration').textContent='Synthetic TEM: 0.2 Å/pixel on both axes.';
+  $('explorer').open=false;status('Synthetic example ready.');setControls();
 }
 function showCalibration(){
   clearResult();
@@ -327,6 +406,7 @@ function showCalibration(){
       ' · NXdata axes: '+cal.axes.map(a=>a.path.split('/').pop()).join(', ')+
       (cal.kind==='DP'?(cal.center_xy?' · Center from reciprocal axes.':' · Center estimated from diffraction peaks.'):'');
   }
+  $('datasetbox').hidden=datasets.length<=1;
   setControls();
 }
 async function putFile(projectId,dir,name,data){
@@ -335,55 +415,56 @@ async function putFile(projectId,dir,name,data){
   return dir+'/'+name;
 }
 $('refreshProjects').onclick=()=>guarded(refreshProjects);
-$('project').onchange=()=>guarded(applyMode);
-$('source').onchange=()=>guarded(applyMode);
-$('folders').onchange=()=>{const name=$('folders').value;if(name)guarded(()=>listFolder(folder?folder+'/'+name:name))};
+$('project').onchange=()=>guarded(async()=>{clearSource();await listFolder('')});
 $('up').onclick=()=>guarded(()=>listFolder(folder.split('/').slice(0,-1).join('/')));
-$('files').onchange=()=>{clearSource();setControls()};
-$('file').onchange=()=>{clearSource();setControls()};
+$('refreshFolder').onclick=()=>guarded(()=>listFolder(folder));
+$('import').onclick=()=>{$('file').value='';$('file').click()};
+$('file').onchange=()=>{const file=$('file').files[0];if(file)guarded(()=>openFile(null,file))};
+$('demo').onclick=()=>guarded(useDemo);
 $('dataset').onchange=showCalibration;$('sensitivity').onchange=clearResult;
-$('load').onclick=()=>guarded(async()=>{
-  clearSource();const p=selectedProject(),s=$('source').value;
+async function openFile(info,localFile=null){
+  const p=selectedProject();
   if(!p)throw Error('Choose a project.');
   status('Reading file…');
   let file,meta;
-  if(s==='local'){
+  if(localFile){
     if(!p.writable)throw Error('Choose a writable project.');
-    file=$('file').files[0];if(!file)throw Error('Choose a local NeXus file.');
+    file=localFile;
     if(!nexusName(file.name))throw Error('Choose a NeXus/HDF5 file.');
   }else{
-    const name=$('files').value,info=availableFiles.get(name);
-    if(!info)throw Error('Select a file.');
+    if(!info?.is_file||!nexusName(info.name))throw Error('Select a NeXus file.');
     if(info.size>maxBytes)throw Error('File exceeds the current 64 MiB analysis limit.');
-    const path=folder?folder+'/'+name:name;
+    const path=folder?folder+'/'+info.name:info.name;
     const r=await request(apiBase+'/uploads/'+encodeURIComponent(p.upload_id)+'/raw/'+encPath(path));
     if(Number(r.headers.get('content-length'))>maxBytes)throw Error('File exceeds the current 64 MiB analysis limit.');
     file=await r.blob();meta={source:'nomad',upload_id:p.upload_id,path};
   }
   if(file.size>maxBytes)throw Error('File exceeds the current 64 MiB analysis limit.');
   const list=await json(new URL('datasets',root),{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}});
-  // NXdata signals only; unrelated numeric matrices are not interpreted as images.
   const signals=list.filter(d=>d.calibration||d.calibration_error);
   if(!signals.length)throw Error('No supported 2D NXdata signal found (maximum 2048 × 2048).');
-  if(s==='local'){
+  if(localFile){
     status('Importing original file into NOMAD…');
     const name=file.name.replace(/[^A-Za-z0-9._-]/g,'_');
     const path=await putFile(p.upload_id,'crystallography/input/'+crypto.randomUUID(),name,file);
     meta={source:'nomad',upload_id:p.upload_id,path,original_name:file.name};
   }
+  clearSource();
   blob=file;sourceMeta=meta;datasets=signals;
   optionList('dataset','Select a signal',signals,d=>d.path+' ('+d.shape.join(' × ')+')'+(d.calibration?'':' — unsupported calibration'),d=>d.path);
-  const first=signals.find(d=>d.calibration);if(first)$('dataset').value=first.path;
-  $('datasetbox').hidden=false;
-  $('sourceinfo').textContent=meta.path+' · '+signals.length+' NXdata signal(s).';
-  showCalibration();status(first?'Dataset ready.':'No supported physical calibration in this file.',!first);
-});
+  const first=signals.find(d=>d.calibration);
+  if(first)$('dataset').value=first.path;
+  else if(signals.length===1)$('dataset').value=signals[0].path;
+  showCalibration();
+  if(first)$('explorer').open=false;
+  status(first?'Dataset ready.':'No supported physical calibration in this file.',!first);
+}
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}
 function render(){const threshold=Math.pow(10,Number($('threshold').value));$('thresholdLabel').textContent=threshold.toExponential(1);if(!result)return;draw('original',result.image);const ctx=draw('fft',result.reciprocal);const scale=result.reciprocal.step;ctx.strokeStyle='#ffcb54';ctx.lineWidth=1;const [cx,cy]=result.center;ctx.beginPath();ctx.moveTo(cx/scale-5,cy/scale);ctx.lineTo(cx/scale+5,cy/scale);ctx.moveTo(cx/scale,cy/scale-5);ctx.lineTo(cx/scale,cy/scale+5);ctx.stroke();const rows=$('peaks');rows.replaceChildren();let visible=0,used=0;result.peaks.forEach((p,i)=>{if(p.relative<threshold)return;visible++;const use=selected(p,i);if(use)used++;ctx.strokeStyle=use?'#31e3e1':'#aaa';ctx.beginPath();ctx.arc(p.x/scale,p.y/scale,4,0,2*Math.PI);ctx.stroke();const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=use;check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);render()};td.append(check);tr.append(td);for(const v of [p.qx.toFixed(5),p.qy.toFixed(5),p.q.toFixed(5),p.q>0?(1/p.q).toFixed(4):'—',p.relative.toExponential(3),p.friedel]){const cell=document.createElement('td');cell.textContent=v;tr.append(cell)}rows.append(tr)});$('count').textContent=used+' selected / '+result.peaks.length+' detected';$('summary').textContent=result.shape.join(' × ')+' original pixels · '+visible+' above threshold · '+result.rejected_count+' rejected by detector · center: '+result.center_source;setControls()}
 $('threshold').oninput=render;$('reset').onclick=()=>{excluded.clear();render()};
 $('analyze').onclick=()=>guarded(async()=>{
-  const demo=$('source').value==='demo',sensitivity=$('sensitivity').value;
+  const demo=demoMode,sensitivity=$('sensitivity').value;
   if(!demo&&(!blob||!currentDataset()?.calibration))throw Error('Select a calibrated NXdata signal.');
   const dataset=$('dataset').value;
   const meta=demo?{source:'synthetic'}:{...sourceMeta,dataset};

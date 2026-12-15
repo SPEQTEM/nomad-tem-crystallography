@@ -1,0 +1,35 @@
+{
+  "template": "https://github.com/FAIRmat-NFDI/cookiecutter-nomad-plugin",
+  "commit": "e631cbe4e0aa9a8ffbf12bab9930d0977307508e",
+  "checkout": null,
+  "context": {
+    "cookiecutter": {
+      "full_name": "Enzo Rotunno",
+      "email": "enzo.rotunno86@gmail.com",
+      "github_username": "SPEQTEM",
+      "plugin_name": "nomad-tem-crystallography",
+      "module_name": "nomad_tem_crystallography",
+      "short_description": "Crystallographic analysis of TEM images and diffraction patterns",
+      "version": "0.1.0",
+      "license": "MIT",
+      "include_schema_package": false,
+      "include_normalizer": false,
+      "include_parser": false,
+      "include_app": false,
+      "include_example_uploads": false,
+      "include_action": false,
+      "include_api": false,
+      "include_north_tools": false,
+      "north_tool_name": "my_north_tool",
+      "include_dashboard": true,
+      "include_citation_file": true,
+      "_copy_without_render": [
+        "*.html",
+        "*.png"
+      ],
+      "_template": "https://github.com/FAIRmat-NFDI/cookiecutter-nomad-plugin",
+      "_commit": "e631cbe4e0aa9a8ffbf12bab9930d0977307508e"
+    }
+  },
+  "directory": null
+}

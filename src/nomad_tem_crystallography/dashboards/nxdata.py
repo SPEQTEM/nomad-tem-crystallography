@@ -6,6 +6,7 @@ from pint import UnitRegistry
 from pint.errors import PintError
 
 _UREG = UnitRegistry()
+_IMAGE_DIMENSIONS = 2
 
 
 def _text(value):
@@ -76,7 +77,7 @@ def calibration_for(dataset):
     if not is_nxdata_signal(dataset):
         raise ValueError('Not the declared NXdata signal.')
     axes = _axis_names(group)
-    if len(axes) != 2 or '.' in axes:
+    if len(axes) != _IMAGE_DIMENSIONS or '.' in axes:
         raise ValueError('Two calibrated NXdata axes are required.')
     mapped = {}
     for position, name in enumerate(axes):

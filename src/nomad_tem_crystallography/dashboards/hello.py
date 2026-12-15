@@ -365,7 +365,7 @@ function setControls(){
   $('up').disabled=busy||!folder||!p;
   $('import').disabled=busy||!p?.writable;
   $('refreshFolder').disabled=busy||!p;
-  for(const node of document.querySelectorAll('#fileList button,#folderpath button,#cifFiles button,#cifpath button,#cifSelected button'))node.disabled=busy;
+  for(const node of document.querySelectorAll('#fileList button,#folderpath button,#cifFiles button,#cifpath button,#cifSelected button,#peaks input[type=checkbox]'))node.disabled=busy;
   const cp=selectedCifProject();
   $('cifUp').disabled=busy||!cp||!cifFolder;
   $('refreshCif').disabled=busy||!cp;
@@ -569,7 +569,7 @@ async function openFile(info,localFile=null){
   }else status('Select an NXdata signal to display it.');
 }
 function syncCifProjects(){
-  const previous=$('cifProject').value||cifProjectId||$('project').value;
+  const previous=cifProjectId||$('cifProject').value||$('project').value;
   optionList('cifProject','Select a project',projects,p=>(p.upload_name||p.upload_id)+(p.writable?'':' (read only)'),p=>p.upload_id);
   const next=projects.some(p=>p.upload_id===previous)?previous:$('project').value;
   $('cifProject').value=next;
@@ -617,13 +617,15 @@ async function listCifFolder(path){
 async function addCif(p,path,name,file,importLocal=false){
   if(cifs.size>=maxCifs)throw Error('At most '+maxCifs+' CIFs are supported.');
   if(!cifName(name)||file.size>maxCifBytes||!file.size)throw Error('Choose a nonempty CIF up to 1 MiB.');
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  const bytes=await file.arrayBuffer();
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  const source_sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   if(importLocal){
     const safe=name.replace(/[^A-Za-z0-9._-]/g,'_');
     path=await putFile(p.upload_id,'crystallography/structures/'+crypto.randomUUID(),safe,file);
   }
   const key=cifKey(p.upload_id,path);
-  cifs.set(key,{name,path,upload_id:p.upload_id,text});
+  cifs.set(key,{name,path,upload_id:p.upload_id,text,source_sha256});
   renderCifs();invalidateIndexing();
 }
 $('cifExplorer').ontoggle=()=>{
@@ -664,7 +666,7 @@ function showIndexing(){
   }
   for(const candidate of display){
     const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
-    const activate=()=>{activeHypothesis=candidate;showIndexing();render()};
+    const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
     row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
     const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_groups+' / '+indexing.reflection_group_count,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
     for(const value of values)row.insertCell().textContent=value;
@@ -678,7 +680,7 @@ $('index').onclick=()=>guarded(async()=>{
   clearIndexing();render();status('Indexing selected reflections…');
   const payload={peaks,cifs:structures.map(c=>({name:c.name,text:c.text})),kind:result.kind,center:result.center,center_source:result.center_source,pixel_size:result.pixel_size};
   indexing=await json(new URL('index',root),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path}});
+  indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256}});
   activeHypothesis=indexing.hypotheses[0]||null;
   $('cifExplorer').open=false;showIndexing();render();status(activeHypothesis?'Indexing complete. Review the geometric hypotheses.':'No supported indexing hypothesis.');
 });

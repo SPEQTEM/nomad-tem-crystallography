@@ -349,7 +349,7 @@ function browserBreadcrumb(target,path,onNavigate){
   add('/', '');
   let current='';
   for(const part of path.split('/').filter(Boolean)){
-    const separator=document.createElement('span');separator.textContent='/';separator.className='muted';target.append(separator);
+    if(current){const separator=document.createElement('span');separator.textContent='/';separator.className='muted';target.append(separator)}
     current=current?current+'/'+part:part;add(part,current);
   }
 }
@@ -378,9 +378,13 @@ function browserRows(target,items,onSelect,onOpen,emptyText,activeName){
 }
 async function listFolder(path){
   const p=selectedProject();
-  const items=p?await projectDirectory(p.upload_id,path,nexusName):[];
   folder=path;
   browserBreadcrumb($('folderpath'),path,destination=>guarded(()=>listFolder(destination)));
+  $('fileList').replaceChildren();
+  const message=document.createElement('div');message.className='empty';message.textContent=p?'Loading…':'Select a project.';$('fileList').append(message);
+  let items;
+  try{items=p?await projectDirectory(p.upload_id,path,nexusName):[]}
+  catch(e){message.textContent='Cannot list this folder. Refresh or navigate to another folder.';throw e}
   const activeName=sourceMeta&&p&&sourceMeta.upload_id===p.upload_id&&sourceMeta.path.split('/').slice(0,-1).join('/')===path?sourceMeta.path.split('/').pop():null;
   browserRows($('fileList'),items,(row)=>{
     for(const node of $('fileList').querySelectorAll('button'))node.setAttribute('aria-pressed','false');

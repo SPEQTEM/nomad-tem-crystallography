@@ -193,7 +193,7 @@ function dbRenderSummary(){
   for(const r of s.database_reports){const row=table.insertRow();dbCell(row,r.database.name);dbCell(row,r.retrieved??'—');dbCell(row,r.error?'Error: '+r.error:r.possibly_truncated?'Possibly truncated':'Completed')}
   reports.append(table);
   $('dbExcluded').textContent=[...(s.provider_notes||[]),...s.dropped.map(r=>r.key+': '+r.reason)].join('\n')||'No exclusions or notes.';
-  dbProviderSources=new Set(s.database_reports.map(r=>r.database.provider==='cod'?'cod':r.database.url.replace(/^https?:\/\//,'').replace(/\/$/,'')));
+  dbProviderSources=new Set(s.provider_sources||[]);
   optionList('dbProviderFilter','All providers',[...dbProviderSources].sort(),x=>x,x=>x);
 }
 function dbResetFilters(){
@@ -293,9 +293,10 @@ async function dbExport(mode){
   await request(apiBase+'/uploads/'+encodeURIComponent(project.upload_id)+'/raw/'+encPath(dir)+'?'+q,{method:'PUT',body:archive,headers:{'Content-Type':'application/octet-stream'}});
   dbStatus('Saved '+exported.files.length+' CIFs and provenance in '+dir);
   if(mode==='use'){
+    if(busy)throw Error('CIFs were saved; finish the active analysis before loading them.');
     await guarded(async()=>{
       if(cifs.size+exported.files.length>maxCifs)throw Error('Indexing candidate limit exceeded.');
-      for(const f of exported.files){const file=new File([f.cif],f.name,{type:'text/plain'});if(file.size>maxCifBytes)throw Error('Generated CIF exceeds the indexing file-size limit.');await addCif(project,dir+'/'+f.name,f.name,file)}
+      for(const f of exported.files){const file=new File([f.cif],f.name,{type:'text/plain'});if(file.size>maxCifBytes)throw Error('Generated CIF exceeds the indexing file-size limit.');await addCif(project,dir+'/'+f.name,f.name,file);const key=cifKey(project.upload_id,dir+'/'+f.name);cifs.get(key).database_provenance={record_key:f.key,provenance_path:dir+'/'+f.name+'.json'}}
       $('cifExplorer').open=false;dbSwitch(false);status('Database structures added to indexing candidates.');
     });
   }

@@ -14,6 +14,8 @@ from fastapi.responses import HTMLResponse
 from nomad.config.models.plugins import DashboardEntryPoint
 from starlette.concurrency import run_in_threadpool
 
+from .database import register_database_routes
+from .database_ui import attach_database_ui
 from .indexing import IndexInput, index_selected
 from .nxdata import calibration_for, is_nxdata_signal
 
@@ -380,6 +382,7 @@ function setControls(){
   $('exportJson').disabled=busy||!result;
   $('save').disabled=busy||!result||!p?.writable||result.source?.upload_id!==p.upload_id;
   updateContext();
+  if(typeof dbControl==='function')dbControl();
 }
 function drawViews(){
   for(const [id,preview] of [['original',views?.image],['fft',views?.reciprocal]]){
@@ -421,6 +424,7 @@ async function refreshProjects(){
     await listFolder('');
   }
   if($('cifExplorer').open)await listCifFolder(cifFolder);
+  if(typeof dbSyncProjects==='function')dbSyncProjects();
   status(projects.length?'Projects loaded.':'No accessible NOMAD projects.');
 }
 // Reusable explorer primitives. File filtering and opening are independent
@@ -680,7 +684,7 @@ $('index').onclick=()=>guarded(async()=>{
   clearIndexing();render();status('Indexing selected reflections…');
   const payload={peaks,cifs:structures.map(c=>({name:c.name,text:c.text})),kind:result.kind,center:result.center,center_source:result.center_source,pixel_size:result.pixel_size};
   indexing=await json(new URL('index',root),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256}});
+  indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256,...(structures[i].database_provenance?{database_provenance:structures[i].database_provenance}:{})}});
   activeHypothesis=indexing.hypotheses[0]||null;
   $('cifExplorer').open=false;showIndexing();render();status(activeHypothesis?'Indexing complete. Review the geometric hypotheses.':'No supported indexing hypothesis.');
 });
@@ -730,7 +734,7 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
 
         @app.get('/', response_class=HTMLResponse)
         async def index():
-            return _PAGE
+            return attach_database_ui(_PAGE)
 
         @app.post('/demo', dependencies=[Depends(login)])
         def demo(sx: float = 0.2, sy: float = 0.2, sensitivity: float = 5):
@@ -786,6 +790,7 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
             except (ValueError, RuntimeError) as exc:
                 raise HTTPException(400, str(exc)) from exc
 
+        register_database_routes(app, login)
         return app
 
 

@@ -24,6 +24,8 @@ def _axis_names(group):
 
 
 def _read_axis(group, name, size):
+    if not name or name in ('.', '..') or '/' in name or '\x00' in name:
+        raise ValueError('NXdata axes must name direct internal datasets.')
     if not isinstance(group.get(name, getlink=True), h5py.HardLink):
         raise ValueError(f'Axis {name} must be an internal dataset.')
     axis = group[name]
@@ -36,7 +38,7 @@ def _read_axis(group, name, size):
     if not units or not np.isfinite(values).all():
         raise ValueError(f'Missing units or invalid coordinates on axis {name}.')
     try:
-        quantity = values * _UREG.parse_units(units)
+        quantity = _UREG.Quantity(values, _UREG.parse_units(units))
         if quantity.check('[length]'):
             kind, target = 'TEM', 'angstrom'
         elif quantity.check('1/[length]'):
@@ -56,6 +58,14 @@ def _read_axis(group, name, size):
             'end': float(values[-1])}
 
 
+def is_nxdata_signal(dataset):
+    group = dataset.parent
+    return (
+        _text(group.attrs.get('NX_class', '')) == 'NXdata'
+        and _text(group.attrs.get('signal', '')) == dataset.name.rsplit('/', 1)[-1]
+    )
+
+
 def calibration_for(dataset):
     """Return calibration in x,y order, with signed physical axis directions.
 
@@ -63,9 +73,7 @@ def calibration_for(dataset):
     dimension indices override axes order; unsupported data fail closed.
     """
     group = dataset.parent
-    if _text(group.attrs.get('NX_class', '')) != 'NXdata':
-        raise ValueError('Not an NXdata signal.')
-    if _text(group.attrs.get('signal', '')) != dataset.name.rsplit('/', 1)[-1]:
+    if not is_nxdata_signal(dataset):
         raise ValueError('Not the declared NXdata signal.')
     axes = _axis_names(group)
     if len(axes) != 2 or '.' in axes:

@@ -18,6 +18,7 @@ from .database import register_database_routes
 from .database_ui import attach_database_ui
 from .indexing import IndexInput, index_selected
 from .nxdata import calibration_for, is_nxdata_signal
+from .powder import powder_profile
 
 MAX_BYTES = 64 * 1024**2
 MAX_SIDE = 2048
@@ -88,14 +89,38 @@ def _read_image(payload, path):
     return _read_dataset(payload, path)[0]
 
 
-def _analyze_nexus(payload, dataset, sensitivity):
+def _analyze_nexus(payload, dataset, sensitivity, rings=False, cx=None, cy=None, unpaired=False):
     image, calibration = _read_dataset(payload, dataset, auto_calibration=True)
     sx, sy = calibration['pixel_size']
     center = calibration['center_xy']
+    manual = cx is not None or cy is not None
+    if manual:
+        if calibration['kind'] != 'DP' or cx is None or cy is None:
+            raise ValueError('Provide both center coordinates for a diffraction pattern.')
+        center = [cx, cy]
+    if rings:
+        if calibration['kind'] != 'DP' or not 3 <= sensitivity <= 30:
+            raise ValueError('Select a diffraction pattern and a threshold from 3 to 30.')
+        h, w = image.shape
+        origin = center if center is not None else [(w - 1) / 2, (h - 1) / 2]
+        if not (0 <= origin[0] < w and 0 <= origin[1] < h):
+            raise ValueError('Center outside the image.')
+        if not _ANALYSIS_LOCK.acquire(blocking=False):
+            raise HTTPException(503, 'Another analysis is running; retry shortly.')
+        try:
+            return {**_image_views(image, 'DP'), **powder_profile(image, origin, (sx, sy), sensitivity),
+                    'center': origin, 'center_source': 'manual' if manual else
+                    ('NXdata' if center is not None else 'image midpoint'),
+                    'calibration': calibration, 'kind': 'DP', 'pixel_size': [sx, sy],
+                    'source_sha256': hashlib.sha256(payload).hexdigest(),
+                    'algorithm': {'name': 'Radial mean v1'}, 'sensitivity': sensitivity,
+                    'peaks': []}
+        finally:
+            _ANALYSIS_LOCK.release()
     result = _analyze(
         image, calibration['kind'], sx, sy, sensitivity,
         cx=center[0] if center else None, cy=center[1] if center else None,
-        auto_center=True,
+        auto_center=True, unpaired=unpaired,
     )
     xsign, ysign = calibration['axis_sign']
     for peak in result['peaks']:
@@ -109,7 +134,9 @@ def _analyze_nexus(payload, dataset, sensitivity):
         'infer_beam_stop': False,
         'fft_window': 'Hann' if calibration['kind'] == 'TEM' else None,
     }
-    if center is not None:
+    if manual:
+        result['center_source'] = 'manual'
+    elif center is not None:
         result['center_source'] = 'NXdata reciprocal axes (zero coordinate)'
     return result
 
@@ -167,7 +194,7 @@ def _preview_nexus(payload, dataset):
     return _image_views(image, calibration['kind'] if calibration else None)
 
 
-def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=False):
+def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=False, unpaired=False):
     from crystal_resolver.tools import detect_reciprocal_peaks
 
     if kind not in ('TEM', 'DP'):
@@ -190,18 +217,22 @@ def _analyze(image, kind, sx, sy, sensitivity, *, cx=None, cy=None, auto_center=
             image, kind, pixel_size=(sx, sy), threshold_sigma=sensitivity,
             center_xy=center, infer_beam_stop=False,
         )
-        strongest = max((max(0., p.intensity) for p in result.peaks), default=0.)
+        unmatched = [p for p in result.rejected_peaks if p.friedel_status == 'unpaired']
+        recovered = unmatched if unpaired and kind == 'DP' else []
+        candidates = result.peaks + recovered
+        strongest = max((max(0., p.intensity) for p in candidates), default=0.)
         peaks = [
             {'x': p.x, 'y': p.y, 'qx': p.qx, 'qy': p.qy, 'q': p.q,
              'amplitude': p.intensity, 'relative': max(0., p.intensity) / strongest if strongest else 0.,
              'response': p.response, 'friedel': p.friedel_status,
              'partner': p.friedel_partner}
-            for p in result.peaks
+            for p in candidates
         ]
         return {
             **_image_views(image, kind),
             'center': list(result.center_xy), 'center_source': result.center_source,
-            'peaks': peaks, 'rejected_count': len(result.rejected_peaks),
+            'peaks': peaks, 'rejected_count': len(result.rejected_peaks) - len(recovered),
+            'unpaired_count': len(unmatched), 'include_unpaired': unpaired,
             'kind': kind, 'pixel_size': [sx, sy], 'sensitivity': sensitivity,
         }
     finally:
@@ -289,7 +320,12 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 </section>
 <section class="card compact-card"><h2>2. Peak detection & selection</h2>
 <div class="detection-tools"><div><label for="sensitivity" title="Threshold in robust standard deviations above the median detector response.">Peak threshold (σ)</label><input id="sensitivity" type="number" min="3" max="30" step="0.5" value="5"></div><button id="analyze">Detect peaks</button></div>
-<label for="threshold">Relative signal ≥ <span id="thresholdLabel">10⁻³</span></label><input id="threshold" type="range" min="-8" max="0" step="0.1" value="-3">
+<div id="dpOptions" hidden>
+<label id="pairOption"><input type="checkbox" id="unpaired" checked> Include unpaired spots (orange)</label>
+<p class="small muted">Click the left image to set the center, or enter original pixels. Leave blank for the default center.</p>
+<div class="row"><input id="cx" type="number" step="any" placeholder="Center x" aria-label="Center x"><input id="cy" type="number" step="any" placeholder="Center y" aria-label="Center y"></div>
+<button id="autoOrigin" class="secondary">Reset center</button></div>
+<div id="spotFilters"><label for="threshold">Relative signal ≥ <span id="thresholdLabel">10⁻³</span></label><input id="threshold" type="range" min="-8" max="0" step="0.1" value="-3"></div>
 <div class="actions"><button class="secondary" id="reset">Reset selection</button></div>
 </section>
 <section class="card source-card">
@@ -307,8 +343,11 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 </section>
 <section class="card compact-card"><h2>4. Results</h2><div class="actions"><button class="secondary" id="export" disabled>CSV</button><button class="secondary" id="exportJson" disabled>JSON</button><button id="save" disabled>Save to NOMAD</button></div><p id="saved" class="small muted" hidden></p></section>
 </aside><div>
-<section class="card"><div class="plots"><div><h2>Input image</h2><canvas id="original" width="256" height="256"></canvas></div><div><h2>Reciprocal space <span class="muted small">(log contrast)</span></h2><canvas id="fft" width="256" height="256"></canvas></div></div><p id="summary" class="muted">Select an image to preview it.</p><p id="status" role="status" class="muted small">Ready.</p></section>
-<section class="card"><h2>Detected reflections <span class="stat" id="count"></span></h2><p class="muted small">q = 1/d; reciprocal coordinates are in Å⁻¹ and distances are in Å. Uncheck a reflection to exclude it from the exported selection.</p><div class="scroll"><table><thead><tr><th>Use</th><th>qx</th><th>qy</th><th>q</th><th>d (Å)</th><th>Relative signal</th><th>Friedel</th><th>hkl</th></tr></thead><tbody id="peaks"></tbody></table></div></section>
+<section class="card"><div class="plots"><div><h2>Input image</h2><canvas id="original" width="256" height="256"></canvas></div><div><button id="mode" hidden class="secondary" style="float:right;margin:0;padding:3px 7px;font-size:12px">Switch to rings</button><h2 id="plotTitle">Reciprocal space (log)</h2><canvas id="fft" width="256" height="256"></canvas></div></div><p id="summary" class="muted">Select an image to preview it.</p><p id="status" role="status" class="muted small">Ready.</p></section>
+<section id="ringTable" class="card" hidden><h2>Powder rings</h2>
+<p class="small muted">Gaussian fit with linear background at a fixed center. Uncheck rings to hide them and omit them from CSV.</p>
+<div class="scroll"><table><thead><tr><th>Use</th><th>#</th><th>q (Å⁻¹)</th><th>d (Å)</th><th>FWHM (Å⁻¹)</th><th>Height</th><th>RMS</th></tr></thead><tbody id="ringRows"></tbody></table></div></section>
+<section class="card" id="spotTable"><h2>Detected reflections <span class="stat" id="count"></span></h2><p class="muted small">q = 1/d; reciprocal coordinates are in Å⁻¹ and distances are in Å. Uncheck a reflection to exclude it from the exported selection.</p><div class="scroll"><table><thead><tr><th>Use</th><th>qx</th><th>qy</th><th>q</th><th>d (Å)</th><th>Relative signal</th><th>Friedel</th><th>hkl</th></tr></thead><tbody id="peaks"></tbody></table></div></section>
 <section class="card" id="indexResults" hidden><h2>Indexing hypotheses</h2><p id="indexSummary" class="muted small"></p><p class="muted small">Geometric indexing only: no structure-factor or intensity validation. Click a candidate to label matched reflections. Equivalent orientations can remain ambiguous.</p><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Zone axis [uvw]</th><th>Matched groups</th><th>RMS (Å⁻¹)</th><th>Score</th></tr></thead><tbody id="hypotheses"></tbody></table></div></section>
 </div></div></main>
 <script>
@@ -361,7 +400,83 @@ function updateContext(){
     title.title='';meta.hidden=true;
   }
 }
+const structuresDir='crystallography/structures';
+function structureFolder(text,name){
+  const field=text.match(/^\s*_chemical_formula_(?:sum|structural)[ \t]+(?:'([^']+)'|"([^"]+)"|([^\s#]+))/im);
+  const formula=field?.slice(1).find(Boolean)?.replace(/\s/g,'');
+  const label=(formula||name.replace(/\.cif$/i,'')).replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,90);
+  return structuresDir+'/'+(label||'Structure')+'_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
+}
+let ringMode=false;
+function refreshMode(){
+  const dp=!demoMode&&currentDataset()?.calibration?.kind==='DP';
+  if(!dp)ringMode=false;
+  $('dpOptions').hidden=!dp;
+  $('mode').hidden=!dp;
+  $('mode').textContent=ringMode?'Switch to spots':'Switch to rings';
+  $('plotTitle').textContent=ringMode?'Radial profile':'Reciprocal space (log)';
+  $('analyze').textContent=ringMode?'Fit rings':'Detect peaks';
+  $('spotFilters').hidden=$('spotTable').hidden=$('cifExplorer').parentNode.hidden=ringMode;
+  $('pairOption').hidden=!dp||ringMode;
+  $('ringTable').hidden=!ringMode;
+  $('original').style.cursor=dp?'crosshair':'default';
+}
+$('mode').onclick=()=>{ringMode=!ringMode;clearResult();if(views)$('analyze').click()};
+function manualCenter(){
+  const values=[$('cx').value,$('cy').value];
+  if(values.every(v=>v===''))return null;
+  if(values.includes(''))throw Error('Enter both center coordinates.');
+  return values.map(Number);
+}
+for(const id of ['cx','cy','unpaired'])$(id).onchange=()=>clearResult();
+$('autoOrigin').onclick=()=>{$('cx').value=$('cy').value='';clearResult()};
+$('original').onclick=e=>{
+  if(busy||!views||$('dpOptions').hidden)return;
+  const box=e.target.getBoundingClientRect();
+  $('cx').value=((e.clientX-box.left)*views.shape[1]/box.width-0.5).toFixed(2);
+  $('cy').value=((e.clientY-box.top)*views.shape[0]/box.height-0.5).toFixed(2);
+  clearResult();$('analyze').click();
+};
+function renderRings(){
+  const {profile,rings,q_step:step,center,pixel_size:[sx,sy],reciprocal}=result;
+  const left=draw('original',reciprocal),scale=reciprocal.step;
+  const [x,y]=center.map(v=>(v+0.5)/scale);
+  left.strokeStyle='#ffcb54';left.beginPath();
+  left.moveTo(x-9,y);left.lineTo(x+9,y);left.moveTo(x,y-9);left.lineTo(x,y+9);left.stroke();
+  const canvas=$('fft');canvas.width=640;canvas.height=538;
+  const g=canvas.getContext('2d');
+  g.fillStyle='#f6fafc';g.fillRect(0,0,640,538);
+  const low=Math.min(...profile),values=profile.map(v=>Math.log10(1+v-low));
+  const high=Math.max(...values,1e-10),qmax=step*(profile.length-1);
+  const X=q=>65+550*q/qmax,Y=v=>466-420*v/high;
+  g.font='16px system-ui';g.fillStyle='#395669';g.strokeStyle='#d5e0e6';
+  g.fillText('log₁₀ (1 + I − Imin)',14,24);g.fillText('q (Å⁻¹)',308,526);
+  for(let i=0;i<=5;i++){
+    const u=X(i*qmax/5),v=Y(i*high/5);
+    g.beginPath();g.moveTo(65,v);g.lineTo(615,v);g.moveTo(u,46);g.lineTo(u,466);g.stroke();
+    g.fillText((i*qmax/5).toPrecision(3),u-22,491);g.fillText((high*i/5).toFixed(2),10,v+5);
+  }
+  g.strokeStyle='#176b86';g.lineWidth=2;g.beginPath();
+  values.forEach((v,i)=>g.lineTo(X(i*step),Y(v)));g.stroke();
+  const rows=$('ringRows');rows.replaceChildren();
+  rings.forEach((r,i)=>{
+    const row=rows.insertRow(),check=document.createElement('input');
+    check.type='checkbox';check.checked=!excluded.has(i);row.insertCell().append(check);
+    check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};
+    for(const n of [i+1,r.q.toFixed(5),r.d.toFixed(4),r.fwhm.toPrecision(4),r.amplitude.toPrecision(4),r.rms.toPrecision(3)])row.insertCell().textContent=n;
+    if(!check.checked)return;
+    left.strokeStyle='#36e4df';left.beginPath();left.ellipse(x,y,r.q/sx/scale,r.q/sy/scale,0,0,2*Math.PI);left.stroke();
+    const u=X(r.q),v=Y(values[Math.round(r.q/step)]);
+    g.fillStyle='#b14820';g.beginPath();g.arc(u,v,4,0,Math.PI*2);g.fill();g.fillText(i+1,u-4,v-9);
+  });
+  $('summary').textContent=(rings.length-excluded.size)+' / '+rings.length+' rings · center '+center.map(v=>v.toFixed(2)).join(', ')+' px ('+result.center_source+') · complete annuli only';
+  setControls();
+}
+
 function setControls(){
+  for(const id of ['mode','cx','cy','autoOrigin','unpaired'])$(id).disabled=busy;
+  for(const n of $('ringRows').querySelectorAll('input'))n.disabled=busy;
+
   const p=selectedProject(),d=currentDataset();
   for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset','cifProject','cifInput'])$(id).disabled=busy;
   $('up').disabled=busy||!folder||!p;
@@ -378,7 +493,7 @@ function setControls(){
   $('index').title=count>maxIndexPeaks?'Select at most '+maxIndexPeaks+' reflections.':'Index the selected calibrated peaks against the loaded CIFs.';
   $('cifMeta').textContent=cifs.size?cifs.size+' CIF(s) selected':'No CIF selected';
   $('analyze').disabled=busy||!views||(!demoMode&&(!blob||!d?.calibration));
-  $('export').disabled=busy||!result||!result.peaks.some(selected);
+  $('export').disabled=busy||!result||(result.rings?!result.rings.some((r,i)=>!excluded.has(i)):!result.peaks.some(selected));
   $('exportJson').disabled=busy||!result;
   $('save').disabled=busy||!result||!p?.writable||result.source?.upload_id!==p.upload_id;
   updateContext();
@@ -387,17 +502,18 @@ function setControls(){
 function drawViews(){
   for(const [id,preview] of [['original',views?.image],['fft',views?.reciprocal]]){
     const c=$(id);
-    if(preview)draw(id,preview);
+    if(ringMode&&id==='fft'){c.width=640;c.height=538;continue}
+    if(preview)draw(id,ringMode?views.reciprocal:preview);
     else c.getContext('2d').clearRect(0,0,c.width,c.height);
   }
 }
-function clearResult(){
+function clearResult(){ refreshMode();$('ringRows').replaceChildren();
   clearIndexing();result=null;excluded.clear();$('peaks').replaceChildren();$('count').textContent='';$('saved').textContent='';
   $('saved').hidden=true;
-  $('summary').textContent=views?views.shape.join(' × ')+' original pixels · '+(views.reciprocal?'Ready for peak detection.':'Calibration unavailable; image preview only.'):'Select an image to preview it.';
+  $('summary').textContent=views?views.shape.join(' × ')+' original pixels · '+(views.reciprocal?'Ready for analysis.':'Calibration unavailable; image preview only.'):'Select an image to preview it.';
   drawViews();setControls();
 }
-function clearViews(){views=null;clearResult()}
+function clearViews(){$('cx').value=$('cy').value='';views=null;clearResult()}
 function clearSource(){
   blob=null;sourceMeta=null;datasets=[];demoMode=false;views=null;
   $('datasetbox').hidden=true;$('dataset').replaceChildren();
@@ -532,7 +648,7 @@ $('refreshFolder').onclick=()=>guarded(()=>listFolder(folder));
 $('import').onclick=()=>{$('file').value='';$('file').click()};
 $('file').onchange=()=>{const file=$('file').files[0];if(file)guarded(()=>openFile(null,file))};
 $('demo').onclick=()=>guarded(useDemo);
-$('sensitivity').onchange=()=>{if(result){clearResult();status('Peak threshold changed. Detect peaks again.')}};
+$('sensitivity').onchange=()=>{if(result){clearResult();status('Threshold changed. Run detection again.')}};
 async function openFile(info,localFile=null){
   const p=selectedProject();
   if(!p)throw Error('Choose a project.');
@@ -626,7 +742,7 @@ async function addCif(p,path,name,file,importLocal=false){
   const source_sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   if(importLocal){
     const safe=name.replace(/[^A-Za-z0-9._-]/g,'_');
-    path=await putFile(p.upload_id,'crystallography/structures/'+crypto.randomUUID(),safe,file);
+    path=await putFile(p.upload_id,structureFolder(text,name),safe,file);
   }
   const key=cifKey(p.upload_id,path);
   cifs.set(key,{name,path,upload_id:p.upload_id,text,source_sha256});
@@ -690,7 +806,7 @@ $('index').onclick=()=>guarded(async()=>{
 });
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}
-function render(){const threshold=Math.pow(10,Number($('threshold').value));$('thresholdLabel').textContent=threshold.toExponential(1);if(!result)return;const labels=hklLabels();draw('original',result.image);const ctx=draw('fft',result.reciprocal);const scale=result.reciprocal.step;ctx.strokeStyle='#ffcb54';ctx.lineWidth=1;const [cx,cy]=result.center;ctx.beginPath();ctx.moveTo(cx/scale-5,cy/scale);ctx.lineTo(cx/scale+5,cy/scale);ctx.moveTo(cx/scale,cy/scale-5);ctx.lineTo(cx/scale,cy/scale+5);ctx.stroke();const rows=$('peaks');rows.replaceChildren();let visible=0,used=0;result.peaks.forEach((p,i)=>{if(p.relative<threshold)return;visible++;const use=selected(p,i);if(use)used++;ctx.strokeStyle=labels.has(i)?'#ffcb54':use?'#31e3e1':'#aaa';ctx.beginPath();ctx.arc(p.x/scale,p.y/scale,4,0,2*Math.PI);ctx.stroke();if(labels.has(i)){ctx.fillStyle='#ffcb54';ctx.font='11px sans-serif';ctx.fillText('('+labels.get(i)+')',p.x/scale+6,p.y/scale-5)}const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=use;check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};td.append(check);tr.append(td);for(const v of [p.qx.toFixed(5),p.qy.toFixed(5),p.q.toFixed(5),p.q>0?(1/p.q).toFixed(4):'—',p.relative.toExponential(3),p.friedel,labels.get(i)||'—']){const cell=document.createElement('td');cell.textContent=v;tr.append(cell)}rows.append(tr)});$('count').textContent=used+' selected / '+result.peaks.length+' detected';$('summary').textContent=result.shape.join(' × ')+' original pixels · '+visible+' above threshold · '+result.rejected_count+' rejected by detector · center: '+result.center_source;setControls()}
+function render(){if(result?.rings)return renderRings();const threshold=Math.pow(10,Number($('threshold').value));$('thresholdLabel').textContent=threshold.toExponential(1);if(!result)return;const labels=hklLabels();draw('original',result.image);const ctx=draw('fft',result.reciprocal);const scale=result.reciprocal.step;ctx.strokeStyle='#ffcb54';ctx.lineWidth=1;const [cx,cy]=result.center;ctx.beginPath();ctx.moveTo(cx/scale-5,cy/scale);ctx.lineTo(cx/scale+5,cy/scale);ctx.moveTo(cx/scale,cy/scale-5);ctx.lineTo(cx/scale,cy/scale+5);ctx.stroke();const rows=$('peaks');rows.replaceChildren();let visible=0,used=0;result.peaks.forEach((p,i)=>{if(p.relative<threshold)return;visible++;const use=selected(p,i);if(use)used++;ctx.strokeStyle=labels.has(i)?'#ffcb54':use?(p.friedel==='unpaired'?'#ff9866':'#31e3e1'):'#aaa';ctx.beginPath();ctx.arc(p.x/scale,p.y/scale,4,0,2*Math.PI);ctx.stroke();if(labels.has(i)){ctx.fillStyle='#ffcb54';ctx.font='11px sans-serif';ctx.fillText('('+labels.get(i)+')',p.x/scale+6,p.y/scale-5)}const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=use;check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};td.append(check);tr.append(td);for(const v of [p.qx.toFixed(5),p.qy.toFixed(5),p.q.toFixed(5),p.q>0?(1/p.q).toFixed(4):'—',p.relative.toExponential(3),p.friedel,labels.get(i)||'—']){const cell=document.createElement('td');cell.textContent=v;tr.append(cell)}rows.append(tr)});$('count').textContent=used+' selected / '+result.peaks.length+' detected';$('summary').textContent=result.shape.join(' × ')+' original pixels · '+visible+' above relative threshold / '+result.peaks.length+' retained · '+result.unpaired_count+' unpaired · '+result.rejected_count+' rejected · center: '+result.center_source+' ('+result.center.map(v=>v.toFixed(2)).join(', ')+')';setControls()}
 $('threshold').oninput=invalidateIndexing;$('reset').onclick=()=>{excluded.clear();invalidateIndexing()};
 $('analyze').onclick=()=>guarded(async()=>{
   const demo=demoMode,sensitivity=$('sensitivity').value;
@@ -698,15 +814,24 @@ $('analyze').onclick=()=>guarded(async()=>{
   const dataset=$('dataset').value;
   const meta=demo?{source:'synthetic'}:{...sourceMeta,dataset};
   const query=new URLSearchParams({sensitivity});if(!demo)query.set('dataset',dataset);
+  if(!$('dpOptions').hidden){
+    const center=manualCenter();
+    if(center){query.set('cx',center[0]);query.set('cy',center[1])}
+    query.set('rings',ringMode);query.set('unpaired',$('unpaired').checked);
+  }
   clearResult();status('Analyzing…');
   result=await json(new URL((demo?'demo':'analyze_nexus')+'?'+query,root),{method:'POST',...(demo?{}:{body:blob,headers:{'Content-Type':'application/octet-stream'}})});
   result.source=meta;excluded.clear();render();status('Analysis complete.');
 });
-$('export').onclick=()=>{if(!result)return;const rows=[['qx_A^-1','qy_A^-1','q_A^-1','d_A','relative_signal','response','friedel']];result.peaks.forEach((p,i)=>{if(selected(p,i))rows.push([p.qx,p.qy,p.q,p.q>0?1/p.q:'',p.relative,p.response,p.friedel])});const download=new Blob([rows.map(r=>r.join(',')).join('\n')+'\n'],{type:'text/csv'});const url=URL.createObjectURL(download);const a=document.createElement('a');a.href=url;a.download='selected_reflections.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('export').onclick=()=>{if(!result)return;const rows=[['qx_A^-1','qy_A^-1','q_A^-1','d_A','relative_signal','response','friedel']];result.peaks.forEach((p,i)=>{if(selected(p,i))rows.push([p.qx,p.qy,p.q,p.q>0?1/p.q:'',p.relative,p.response,p.friedel])});if(result.rings){
+  rows.length=0;rows.push(['q_A^-1','d_A','fwhm_A^-1','height','rms']);
+  result.rings.forEach((r,i)=>{if(!excluded.has(i))rows.push([r.q,r.d,r.fwhm,r.amplitude,r.rms])});
+}const download=new Blob([rows.map(r=>r.join(',')).join('\n')+'\n'],{type:'text/csv'});const url=URL.createObjectURL(download);const a=document.createElement('a');a.href=url;a.download=result.rings?'powder_rings.csv':'selected_reflections.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 function analysisRecord(){
   const {image,reciprocal,...record}=result;
   record.format='speqtem-crystallography-analysis-v1';
-  record.relative_threshold=Math.pow(10,Number($('threshold').value));
+  if(result.rings)record.rings=result.rings.map((r,i)=>({...r,selected:!excluded.has(i)}));
+  else record.relative_threshold=Math.pow(10,Number($('threshold').value));
   record.peaks=record.peaks.map((p,i)=>({...p,selected:selected(p,i)}));
   if(indexing)record.indexing={...indexing,displayed_hypothesis:activeHypothesis};
   record.exported_at=new Date().toISOString();
@@ -774,10 +899,14 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
                 raise HTTPException(400, 'Cannot preview NXdata signal: ' + str(exc)) from exc
 
         @app.post('/analyze_nexus', dependencies=[Depends(login)])
-        async def analyze_nexus(request: Request, dataset: str, sensitivity: float = 5):
+        async def analyze_nexus(request: Request, dataset: str, sensitivity: float = 5,
+                                rings: bool = False, cx: float | None = None,
+                                cy: float | None = None, unpaired: bool = False):
             payload = await _payload(request)
             try:
-                return await run_in_threadpool(_analyze_nexus, payload, dataset, sensitivity)
+                return await run_in_threadpool(
+                    _analyze_nexus, payload, dataset, sensitivity, rings, cx, cy, unpaired
+                )
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise HTTPException(400, 'Invalid NXdata calibration or analysis parameters: ' + str(exc)) from exc
 

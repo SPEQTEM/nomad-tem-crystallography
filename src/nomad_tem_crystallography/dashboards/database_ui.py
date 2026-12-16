@@ -27,8 +27,8 @@ CSS = r'''
 .db-origin{font-size:12px;color:var(--muted)}
 .db-details{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
 .db-details summary{cursor:pointer}.db-meta{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto;background:var(--bg);padding:10px}
-.db-sticky{position:sticky;bottom:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;box-shadow:0 -1px 5px #0001}
-.db-sticky select{width:auto;max-width:280px}.db-sticky button{margin:0;font-size:12px}
+.db-sticky{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.db-sticky summary{cursor:pointer}
+.db-sticky select{width:auto;max-width:220px}.db-sticky button{margin:0;font-size:12px;padding:6px 9px}
 .db-selected-list{max-height:120px;overflow:auto;margin:8px 0}.db-selected-list button{margin:0;padding:2px 6px}
 .db-warning{color:#855411}
 #dbGeometry{font-size:12px;overflow-wrap:anywhere} #dbSelectionCount{font-weight:600}
@@ -66,6 +66,10 @@ PANEL = r'''
 <p id="dbCoverage" class="small"></p>
 <details><summary>Database reports and excluded records</summary><div id="dbReports" class="db-table-scroll"></div><pre id="dbExcluded" class="db-meta"></pre></details>
 </section>
+<section class="card compact-card" id="dbSelectionBox" hidden>
+<div class="db-sticky"><details><summary id="dbSelectionCount">0 structures selected</summary><div id="dbSelected" class="db-selected-list"></div></details><button id="dbClearSelection" class="secondary">Clear selection</button><select id="dbTarget" aria-label="Destination NOMAD project"><option value="">Select writable project</option></select><button class="secondary" id="dbDownload" title="CIFs include provider records and search provenance" disabled>Download CIFs + provenance</button><button class="secondary" id="dbSave" disabled>Save to NOMAD</button><button id="dbUse" disabled>Use for indexing</button></div>
+<p class="muted small" id="dbTransferInfo"></p>
+</section>
 <div class="db-layout" id="dbBrowse" hidden>
 <aside class="card db-filters">
 <div><h2>Filters</h2><label for="dbFormulaFilter">Formula contains</label><input id="dbFormulaFilter" placeholder="All formulas"></div>
@@ -96,11 +100,7 @@ PANEL = r'''
 </section>
 </div>
 </div>
-<section class="card compact-card" id="dbSelectionBox" hidden>
-<details><summary id="dbSelectionCount">0 structures selected</summary><div id="dbSelected" class="db-selected-list"></div><button id="dbClearSelection" class="secondary">Clear selection</button></details>
-<div class="db-sticky"><select id="dbTarget" aria-label="Destination NOMAD project"><option value="">Select writable project</option></select><button class="secondary" id="dbDownload" disabled>Download CIFs + provenance</button><button class="secondary" id="dbSave" disabled>Save to NOMAD</button><button id="dbUse" disabled>Use for indexing</button></div>
-<p class="muted small" id="dbTransferInfo"></p>
-</section>
+
 </section>
 '''
 
@@ -122,6 +122,7 @@ function dbControl(){
   $('dbSave').disabled=dbBusy||!p||!count||count>50;
   $('dbUse').disabled=dbBusy||busy||!p||!count||count+cifs.size>maxCifs;
   $('dbSelectionCount').textContent=count+' structures selected';
+  $('dbTransferInfo').hidden=count+cifs.size<=maxCifs;
   $('dbTransferInfo').textContent=count+cifs.size>maxCifs?'Indexing supports up to '+maxCifs+' total candidate CIFs. Save or download a larger shortlist (up to 50).':'Saved CIFs include the original provider record and search provenance.';
   $('dbProviderSummary').textContent=dbRegistry?dbSelectedProviders.size+' / '+dbRegistry.databases.length+' databases selected':'Select databases';
 }
@@ -282,13 +283,13 @@ async function dbExport(mode){
   if(mode!=='download'&&!project)throw Error('Select a writable NOMAD project.');
   if(mode==='use'&&(busy||dbChosen.size+cifs.size>maxCifs))throw Error('Too many candidates for the current indexing session, or analysis running.');
   dbStatus('Preparing selected CIFs and provenance…');
-  const exported=await dbPost('jobs/'+dbJob+'/export',{keys:[...dbChosen.keys()]});
+  const exported=await dbPost('jobs/'+dbJob+'/export',{keys:[...dbChosen.keys()],project_layout:mode!=='download'});
   const bytes=Uint8Array.from(atob(exported.zip_base64),c=>c.charCodeAt(0));
   const archive=new Blob([bytes],{type:'application/zip'});
   if(mode==='download'){
     const url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download='crystal-resolver-structures.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);dbStatus('Archive prepared.');return;
   }
-  const dir='crystallography/database/'+crypto.randomUUID();
+  const dir=structuresDir;
   const q=new URLSearchParams({file_name:'structures.zip',overwrite_if_exists:'false',auto_decompress:'true'});
   await request(apiBase+'/uploads/'+encodeURIComponent(project.upload_id)+'/raw/'+encPath(dir)+'?'+q,{method:'PUT',body:archive,headers:{'Content-Type':'application/octet-stream'}});
   dbStatus('Saved '+exported.files.length+' CIFs and provenance in '+dir);
@@ -296,7 +297,7 @@ async function dbExport(mode){
     if(busy)throw Error('CIFs were saved; finish the active analysis before loading them.');
     await guarded(async()=>{
       if(cifs.size+exported.files.length>maxCifs)throw Error('Indexing candidate limit exceeded.');
-      for(const f of exported.files){const file=new File([f.cif],f.name,{type:'text/plain'});if(file.size>maxCifBytes)throw Error('Generated CIF exceeds the indexing file-size limit.');await addCif(project,dir+'/'+f.name,f.name,file);const key=cifKey(project.upload_id,dir+'/'+f.name);cifs.get(key).database_provenance={record_key:f.key,provenance_path:dir+'/'+f.name+'.json'}}
+      for(const f of exported.files){const file=new File([f.cif],f.name.split("/").pop(),{type:'text/plain'});if(file.size>maxCifBytes)throw Error('Generated CIF exceeds the indexing file-size limit.');await addCif(project,dir+'/'+f.name,file.name,file);const key=cifKey(project.upload_id,dir+'/'+f.name);cifs.get(key).database_provenance={record_key:f.key,provenance_path:dir+'/'+f.name+'.json'}}
       $('cifExplorer').open=false;dbSwitch(false);status('Database structures added to indexing candidates.');
     });
   }

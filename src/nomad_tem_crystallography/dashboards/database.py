@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 import zipfile
@@ -65,6 +66,7 @@ class FamilyQuery(BaseModel):
 
 
 class ExportInput(BaseModel):
+    project_layout: bool = False
     keys: list[str] = Field(min_length=1, max_length=50)
 
 
@@ -216,15 +218,19 @@ def _candidate(owner, job_id, key):
     return export_record(candidate, query=summary['query'], filter_string=summary['filter'])
 
 
-def _export(owner, job_id, keys):
+def _export(owner, job_id, keys, project_layout=False):
     summary = _summary(owner, job_id)
     files = []
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for i, key in enumerate(dict.fromkeys(keys), 1):
             exported = _candidate(owner, job_id, key)
-            # Archive paths never derive from untrusted provider identifiers.
+            # Restrict project path components to ASCII letters, digits, underscores and hyphens.
             name = f'structure_{i:03d}.cif'
+            if project_layout:
+                formula = exported['record']['formula'] or 'Structure'
+                label = re.sub(r'[^A-Za-z0-9_-]+', '_', f'{formula}_{key}')[:90]
+                name = f'{label}_{uuid4().hex[:12]}/{label}.cif'
             provenance = {k: v for k, v in exported.items() if k != 'cif'}
             provenance['database_reports'] = summary['database_reports']
             provenance['matcher'] = summary['matcher']
@@ -279,4 +285,4 @@ def register_database_routes(app, login):
 
     @app.post('/database/jobs/{job_id}/export')
     async def export(job_id: UUID, query: ExportInput, user=Depends(login)):
-        return await run_in_threadpool(_export, _owner(user), job_id, query.keys)
+        return await run_in_threadpool(_export, _owner(user), job_id, query.keys, query.project_layout)

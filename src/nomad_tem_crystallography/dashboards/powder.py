@@ -40,7 +40,7 @@ def _fit(profile, i, width, step, noise):
             'fwhm': float(2.35482 * sigma * step), 'rms': rms}
 
 
-def powder_profile(image, center, pixel_size, sensitivity):
+def powder_profile(image, center, pixel_size, sensitivity, *, mask=None, subtract=False):
     """Mean intensity in nearest-q bins. Limit to fully covered annuli."""
     cx, cy = center
     sx, sy = pixel_size
@@ -53,12 +53,26 @@ def powder_profile(image, center, pixel_size, sensitivity):
     y, x = np.ogrid[:h, :w]
     radius = np.hypot((x - cx) * sx, (y - cy) * sy) / step
     bins = np.minimum(np.rint(radius), size).astype(np.intp).ravel()
+    if mask is not None:
+        bins[mask.ravel()] = size
     counts = np.bincount(bins, minlength=size + 1)[:size]
     sums = np.bincount(bins, weights=image.ravel(), minlength=size + 1)[:size]
     profile = sums / np.maximum(counts, 1)
     valid = np.flatnonzero(counts)
+    if len(valid) < 16:
+        raise ValueError('Too few valid annuli outside the mask.')
     profile = np.interp(np.arange(size), valid, profile[valid])
-    delta = np.diff(profile[4:])
+    raw = profile.copy()
+    if subtract:
+        # Descending-window SNIP clipping, on the linear intensity scale.
+        background = profile.copy()
+        for k in range(min(32, (size - 1) // 2), 0, -1):
+            background[k:-k] = np.minimum(background[k:-k],
+                                          (background[:-2*k] + background[2*k:]) / 2)
+        profile = raw - background
+    delta = np.diff(profile[4:])[np.minimum(counts[4:-1], counts[5:]) > 0]
+    if not len(delta):
+        raise ValueError('No adjacent valid radial bins.')
     noise = np.median(np.abs(delta - np.median(delta))) / 0.95387
     cutoff = max(noise * sensitivity, np.finfo(float).eps)
     seeds, props = find_peaks(gaussian_filter1d(profile, 1), prominence=cutoff,
@@ -67,9 +81,14 @@ def powder_profile(image, center, pixel_size, sensitivity):
     for j in np.argsort(-props['prominences'])[:64]:
         if seeds[j] < 5 or seeds[j] >= size - 3:
             continue
+        if not counts[seeds[j]-4:seeds[j]+4].all():
+            continue
         fit = _fit(profile, seeds[j], props['widths'][j], step, cutoff)
         if fit:
             rings.append(fit)
-    return {'rings': sorted(rings, key=lambda r: r['q']), 'profile': profile.tolist(),
+    return {'raw_profile': raw.tolist(), 'valid_counts': counts.tolist(),
+            'background': (raw - profile).tolist() if subtract else None,
+            'background_method': 'linear SNIP, up to 32 bins' if subtract else 'none',
+            'rings': sorted(rings, key=lambda r: r['q']), 'profile': profile.tolist(),
             'q_step': step, 'prominence_threshold': float(cutoff),
-            'model': 'Gaussian + linear background, full annuli, fixed center'}
+            'model': 'Gaussian + linear background, inscribed annuli'}

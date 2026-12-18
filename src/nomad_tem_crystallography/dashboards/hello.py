@@ -123,7 +123,7 @@ def _analyze_nexus(payload, dataset, sensitivity, rings=False, cx=None, cy=None,
                         'calibration': calibration, 'kind': 'DP', 'pixel_size': [sx, sy],
                         'source_sha256': hashlib.sha256(payload).hexdigest(),
                         'algorithm': {'name': 'Radial mean v2',
-                                      'revision': '4cff42ff9320f4f3b7d276b29c17c53825c93ebe'},
+                                      'revision': 'ea2720ff228c4977a56ac1a5b46d2ef9c826e025'},
                         'sensitivity': sensitivity, 'peaks': []}
             result = _analyze(image, 'DP', sx, sy, sensitivity, cx=center[0], cy=center[1],
                               unpaired=unpaired, mask=mask)
@@ -140,7 +140,7 @@ def _analyze_nexus(payload, dataset, sensitivity, rings=False, cx=None, cy=None,
     result['source_sha256'] = hashlib.sha256(payload).hexdigest()
     result['algorithm'] = {
         'name': 'Crystal Resolver',
-        'revision': '4cff42ff9320f4f3b7d276b29c17c53825c93ebe',
+        'revision': 'ea2720ff228c4977a56ac1a5b46d2ef9c826e025',
         'infer_beam_stop': False,
         'fft_window': 'Hann' if calibration['kind'] == 'TEM' else None,
     }

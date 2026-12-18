@@ -6,6 +6,7 @@ import base64
 import io
 import time
 import zipfile
+from dataclasses import asdict
 from types import SimpleNamespace
 
 from crystal_resolver.catalog import catalog_summary
@@ -64,8 +65,14 @@ def test_catalogue_search_filter_export_and_owner(tmp_path, monkeypatch):
     registry = {'databases': [{'id': 'cod', 'name': 'COD', 'provider': 'cod',
                                'url': 'https://www.crystallography.net/cod/optimade'}],
                 'discovery_errors': {}}
-    monkeypatch.setattr(database, 'discover_databases', lambda: registry)
-    monkeypatch.setattr(database, 'resolve_catalog', lambda *args, **kwargs: _fixture())
+
+    def run(job_id, request):
+        if request['kind'] == 'discovery':
+            return registry, []
+        result, summary = _fixture()
+        return summary, [asdict(c) for c in result.canonical_candidates]
+
+    monkeypatch.setattr(database, '_run', run)
     user = SimpleNamespace(user_id='alice')
     app = hello_dashboard_entry_point.load()
     app.dependency_overrides[app.state.login_dependency] = lambda: user

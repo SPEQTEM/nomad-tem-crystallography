@@ -19,7 +19,7 @@ MAX_CIFS = 8
 MAX_CIF_BYTES = 1024**2
 MAX_INDEX_PEAKS = 128
 _INDEX_LOCK = threading.Lock()
-REVISION = '4cff42ff9320f4f3b7d276b29c17c53825c93ebe'
+REVISION = 'ea2720ff228c4977a56ac1a5b46d2ef9c826e025'
 
 
 class CifInput(BaseModel):

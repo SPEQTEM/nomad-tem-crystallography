@@ -12,22 +12,19 @@ import json
 import logging
 import os
 import re
+import signal
 import sqlite3
+import subprocess
+import sys
+import tempfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
-from dataclasses import asdict
+from contextlib import closing, suppress
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from crystal_resolver.catalog import (
-    Database,
-    discover_databases,
-    export_record,
-    filter_catalog,
-    resolve_catalog,
-)
+from crystal_resolver.catalog import export_record, filter_catalog
 from crystal_resolver.models import CandidateRecord, CanonicalCandidate
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -87,6 +84,9 @@ def _connect():
           id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL,
           state TEXT NOT NULL, created REAL NOT NULL, summary TEXT, error TEXT
         );
+        CREATE TABLE IF NOT EXISTS leases (
+          job TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE, heartbeat REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS candidates (
           job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
           key TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(job,key)
@@ -119,49 +119,132 @@ def _job(owner, job_id):
     return dict(row)
 
 
-def _submit(owner, kind, work):
+def _reap(conn):
+    # Pre-upgrade jobs have no lease. A stopped supervisor ceases to renew it.
+    conn.execute("""UPDATE jobs SET state='failed',error='Database worker interrupted'
+                    WHERE state IN ('running','cancelling') AND NOT EXISTS
+                    (SELECT 1 FROM leases WHERE job=jobs.id AND heartbeat>?)""",
+                 (time.time() - 15,))
+
+
+def _active(owner):
+    with closing(_connect()) as conn, conn:
+        _reap(conn)
+        row = conn.execute("""SELECT id, state, kind FROM jobs WHERE owner=?
+                              AND state IN ('running','cancelling')""", (owner,)).fetchone()
+        return dict(job_id=row['id'], state=row['state'], kind=row['kind']) if row else {}
+
+
+def _cancel(owner, job_id):
+    with closing(_connect()) as conn, conn:
+        conn.execute("""UPDATE jobs SET state='cancelling'
+                        WHERE id=? AND owner=? AND state='running'""", (str(job_id), owner))
+    return _status(owner, job_id)
+
+
+def _heartbeat(job_id, progress):
+    with closing(_connect()) as conn, conn:
+        conn.execute('UPDATE leases SET heartbeat=? WHERE job=?', (time.time(), job_id))
+        return conn.execute("""UPDATE jobs SET summary=? WHERE id=? AND state='running'""",
+                            (progress, job_id)).rowcount == 1
+
+
+def _run(job_id, request):
+    with tempfile.TemporaryDirectory(prefix='tem-search-') as name:
+        root = Path(name)
+        (root / 'input').write_text(_dump(request))
+        env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
+        proc = subprocess.Popen(
+            [sys.executable, '-m', 'crystal_resolver.catalog_worker', name, str(os.getpid())],
+            start_new_session=True, env=env, stdin=subprocess.DEVNULL,
+        )
+        end = time.monotonic() + (90 if request['kind'] == 'discovery' else 600)
+        try:
+            while proc.poll() is None:
+                progress = root / 'progress'
+                if not _heartbeat(job_id, progress.read_text() if progress.exists() else None):
+                    return None
+                if time.monotonic() >= end:
+                    raise TimeoutError('Database task exceeded its time limit.')
+                time.sleep(.2)
+        finally:
+            # Descendant provider processes share this session, even on worker failure.
+            if proc.poll() is None:
+                # Let the worker reap its children before forcing a group shutdown.
+                with suppress(ProcessLookupError, subprocess.TimeoutExpired):
+                    proc.terminate()
+                    proc.wait(timeout=.5)
+            if proc.returncode != 0:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        if (root / 'error').exists():
+            raise RuntimeError(json.loads((root / 'error').read_text()))
+        if proc.returncode:
+            raise RuntimeError(f'Database worker exited with code {proc.returncode}')
+        if not _heartbeat(job_id, _dump({'phase': 'Saving results'})):
+            return None
+        return json.loads((root / 'result').read_text())
+
+
+def _submit(owner, kind, request):
     job_id = str(uuid4())
     now = time.time()
     with closing(_connect()) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
+        _reap(conn)
         conn.execute('DELETE FROM jobs WHERE created < ?', (now - _TTL,))
-        if conn.execute("SELECT COUNT(*) FROM jobs WHERE state='running'").fetchone()[0] >= _MAX_ACTIVE:
-            raise HTTPException(429, 'Search capacity reached. Try again after an active search finishes.')
-        if conn.execute("SELECT 1 FROM jobs WHERE owner=? AND state='running'", (owner,)).fetchone():
+        active = conn.execute("SELECT owner FROM jobs WHERE state IN ('running','cancelling')").fetchall()
+        if any(row['owner'] == owner for row in active):
             raise HTTPException(409, 'You already have an active database task.')
+        if len(active) >= _MAX_ACTIVE:
+            raise HTTPException(429, 'Search capacity reached. Try again after an active search finishes.')
         if conn.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] >= _MAX_JOBS:
             conn.execute("""DELETE FROM jobs WHERE id IN
-                         (SELECT id FROM jobs WHERE state!='running' ORDER BY created LIMIT 1)""")
+                         (SELECT id FROM jobs WHERE state NOT IN ('running','cancelling')
+                          ORDER BY created LIMIT 1)""")
         conn.execute('INSERT INTO jobs(id,owner,kind,state,created) VALUES(?,?,?,?,?)',
                      (job_id, owner, kind, 'running', now))
+        conn.execute('INSERT INTO leases VALUES(?,?)', (job_id, now))
 
     def execute():
+        error = None
         try:
-            summary, records = work()
-            with closing(_connect()) as conn, conn:
-                # The job could have expired while running.
-                if not conn.execute('SELECT 1 FROM jobs WHERE id=?', (job_id,)).fetchone():
-                    return
-                if kind == 'discovery':
-                    conn.execute('INSERT OR REPLACE INTO registry VALUES(1,?,?)',
-                                 (time.time(), _dump(summary)))
-                conn.executemany('INSERT INTO candidates(job,key,payload) VALUES(?,?,?)',
-                                 ((job_id, c.key, _dump(asdict(c))) for c in records))
-                conn.execute("UPDATE jobs SET state='done',summary=? WHERE id=?",
-                             (_dump(summary), job_id))
+            output = _run(job_id, dict(request, kind=kind))
+            if output is not None:
+                summary, records = output
+                with closing(_connect()) as conn, conn:
+                    conn.execute('BEGIN IMMEDIATE')
+                    if conn.execute("SELECT 1 FROM jobs WHERE id=? AND state='running'",
+                                    (job_id,)).fetchone():
+                        if kind == 'discovery':
+                            conn.execute('INSERT OR REPLACE INTO registry VALUES(1,?,?)',
+                                         (time.time(), _dump(summary)))
+                        conn.executemany('INSERT INTO candidates(job,key,payload) VALUES(?,?,?)',
+                                         ((job_id, c['record']['provider'] + ':' +
+                                           c['record']['structure_id'], _dump(c)) for c in records))
+                        conn.execute("UPDATE jobs SET state='done',summary=? WHERE id=?",
+                                     (_dump(summary), job_id))
+                        return
         except (Exception, SystemExit) as exc:
             _LOG.exception('Structure database task failed')
-            with closing(_connect()) as conn, conn:
-                conn.execute("UPDATE jobs SET state='failed',error=? WHERE id=?",
-                             (str(exc)[:1000], job_id))
+            error = str(exc)[:1000]
+        with closing(_connect()) as conn, conn:
+            conn.execute("""UPDATE jobs SET state=CASE WHEN state='cancelling' THEN 'cancelled'
+                            ELSE 'failed' END,error=? WHERE id=? AND state IN ('running','cancelling')""",
+                         (error, job_id))
 
     _POOL.submit(execute)
-    return {'job_id': job_id, 'state': 'running'}
+    return {'job_id': job_id, 'kind': kind, 'state': 'running'}
 
 
 def _status(owner, job_id):
+    with closing(_connect()) as conn, conn:
+        _reap(conn)
     row = _job(owner, job_id)
     response = {'job_id': row['id'], 'state': row['state'], 'kind': row['kind']}
+    if row['state'] in ('running', 'cancelling') and row['summary']:
+        response['progress'] = json.loads(row['summary'])
     if row['error']:
         response['error'] = row['error']
     if row['state'] == 'done':
@@ -250,7 +333,7 @@ def register_database_routes(app, login):
         if cached is not None:
             return {'state': 'done', 'registry': cached}
         return await run_in_threadpool(
-            _submit, owner, 'discovery', lambda: (discover_databases(), [])
+            _submit, owner, 'discovery', {}
         )
 
     @app.post('/database/search')
@@ -265,15 +348,17 @@ def register_database_routes(app, login):
             raise HTTPException(400, 'Unknown or expired database selection.')
         if len(ids) * query.limit > _MAX_RECORD_BUDGET:
             raise HTTPException(400, 'Reduce the per-database limit or select fewer databases.')
-        databases = [Database(**available[key]) for key in ids]
+        request = dict(query=query.query, mode=query.mode, limit=query.limit,
+                       databases=[available[key] for key in ids])
+        return await run_in_threadpool(_submit, owner, 'search', request)
 
-        def work():
-            result, summary = resolve_catalog(
-                query.query, query.mode, databases, max_results_per_provider=query.limit
-            )
-            return summary, result.canonical_candidates
+    @app.get('/database/active')
+    async def active(user=Depends(login)):
+        return await run_in_threadpool(_active, _owner(user))
 
-        return await run_in_threadpool(_submit, owner, 'search', work)
+    @app.post('/database/jobs/{job_id}/cancel')
+    async def cancel(job_id: UUID, user=Depends(login)):
+        return await run_in_threadpool(_cancel, _owner(user), job_id)
 
     @app.get('/database/jobs/{job_id}')
     async def status(job_id: UUID, user=Depends(login)):

@@ -54,6 +54,9 @@ PANEL = r'''
 <div id="dbProviders" class="db-provider-list"></div>
 <p class="muted small" id="dbDiscoveryNotes"></p>
 </details>
+<div class="db-actions"><button class="secondary" id="dbCancel" hidden>Cancel search</button>
+<progress id="dbProgress" aria-label="Database progress" hidden></progress></div>
+<details id="dbProgressBox" hidden open><summary>Database progress</summary><pre class="db-meta" id="dbProgressList"></pre></details>
 <p id="dbStatus" class="muted small" role="status">Load the OPTIMADE registry to begin.</p>
 </section>
 <section class="card" id="dbResult" hidden>
@@ -134,7 +137,7 @@ function dbSwitch(database){
   $('databasePanel').hidden=!database;$('crystallographyPanel').hidden=database;
   $('tabDatabase').classList.toggle('active',database);$('tabCrystal').classList.toggle('active',!database);
   $('tabDatabase').setAttribute('aria-pressed',String(database));$('tabCrystal').setAttribute('aria-pressed',String(!database));
-  if(database){dbSyncProjects();if(!dbRegistry&&!dbBusy)dbGuard(dbDiscover)}
+  if(database){dbSyncProjects();if(!dbRegistry&&!dbBusy)dbGuard(dbResume)}
 }
 $('tabCrystal').onclick=()=>dbSwitch(false);
 $('tabDatabase').onclick=()=>dbSwitch(true);
@@ -144,14 +147,49 @@ function dbSyncProjects(){
   if(projects.some(p=>p.writable&&p.upload_id===previous))$('dbTarget').value=previous;
   dbControl();
 }
+let dbRunning=null;
+function dbProgress(task,label){
+  const progress=task.progress||{},providers=progress.providers||[];
+  const pending=providers.filter(p=>['queued','running'].includes(p.state)).length;
+  $('dbProgress').hidden=!providers.length;
+  $('dbProgress').max=providers.length||1;
+  $('dbProgress').value=providers.length-pending;
+  $('dbProgressList').textContent=providers.map(p=>p.name+' · '+p.state).join('\n');
+  $('dbProgressBox').hidden=!providers.length;
+  $('dbCancel').disabled=task.state==='cancelling';
+  dbStatus(task.state==='cancelling'?'Stopping database task…':
+    (progress.phase||label)+(providers.length?' · '+(providers.length-pending)+' / '+providers.length:'…'));
+}
+$('dbCancel').onclick=async()=>{
+  const id=dbRunning;
+  if(!id)return;
+  $('dbCancel').disabled=true;
+  try{await dbPost('jobs/'+id+'/cancel',{})}
+  catch(e){if(id===dbRunning){dbStatus(e.message,true);$('dbCancel').disabled=false}}
+};
 async function dbWait(task,label){
-  while(task.state==='running'){
-    dbStatus(label+' — running on NOMAD…');
-    await new Promise(resolve=>setTimeout(resolve,2000));
-    task=await json(new URL('database/jobs/'+task.job_id,root));
+  try{
+    while(['running','cancelling'].includes(task.state)){
+      dbRunning=task.job_id;
+      $('dbCancel').hidden=false;
+      dbProgress(task,label);
+      await new Promise(resolve=>setTimeout(resolve,750));
+      task=await json(new URL('database/jobs/'+dbRunning,root));
+    }
+    if(task.state==='cancelled')throw Error('Database task cancelled. Ready for another search.');
+    if(task.state!=='done')throw Error(task.error||'Database task failed.');
+    return task;
+  }finally{
+    dbRunning=null;
+    for(const id of ['dbCancel','dbProgress','dbProgressBox'])$(id).hidden=true;
   }
-  if(task.state!=='done')throw Error(task.error||'Database task failed.');
-  return task;
+}
+async function dbResume(){
+  const task=await json(new URL('database/active',root));
+  if(!task.job_id)return dbDiscover();
+  const done=await dbWait(task,'Resuming database task');
+  if(!dbRegistry)await dbDiscover();
+  if(done.kind==='search')await dbShowSearch(done);
 }
 function dbRenderProviders(){
   const target=$('dbProviders');target.replaceChildren();
@@ -176,7 +214,7 @@ async function dbDiscover(){
   $('dbDiscoveryNotes').textContent=errors.length?errors.length+' provider registries unavailable: '+errors.map(([id])=>id).join(', ')+'. Select all covers the discovered databases only.':'Select all covers the currently discovered aggregatable databases.';
   dbStatus('Database catalogue ready.');
 }
-$('dbDiscover').onclick=()=>dbGuard(dbDiscover);
+$('dbDiscover').onclick=()=>dbGuard(dbResume);
 $('dbProviderFind').oninput=dbRenderProviders;
 $('dbAll').onclick=()=>{dbSelectedProviders=new Set((dbRegistry?.databases||[]).map(d=>d.id));dbRenderProviders()};
 $('dbNone').onclick=()=>{dbSelectedProviders.clear();dbRenderProviders()};
@@ -271,12 +309,17 @@ $('dbMemberNext').onclick=()=>dbGuard(async()=>{if(dbMemberPage*dbPageSize<dbMem
 $('dbClearSelection').onclick=()=>{dbChosen.clear();dbRenderSelection();for(const n of document.querySelectorAll('#dbFamilies input[data-key],#dbMembers input[data-key]'))n.checked=false};
 $('dbSearch').onclick=()=>dbGuard(async()=>{
   if(dbChosen.size&&!window.confirm('Start a new search and clear the current shortlist?'))return;
+  const existing=await json(new URL('database/active',root));
+  if(existing.job_id)return dbResume();
   dbStatus('Submitting federated search…');
   const task=await dbWait(await dbPost('search',{query:$('dbQuery').value.trim(),mode:$('dbMode').value,database_ids:[...dbSelectedProviders],limit:Number($('dbLimit').value)}),'Federated search and structural consolidation');
+  await dbShowSearch(task);
+});
+async function dbShowSearch(task){
   dbJob=task.job_id;dbSummary=task.summary;dbChosen.clear();dbRenderSelection();dbRenderSummary();
   dbResetFilters();await dbApplyFilters();$('dbProviderBox').open=false;
   dbStatus(dbSummary.partial?'Search completed with incomplete coverage. Inspect database reports.':'Search complete.');
-});
+}
 async function dbExport(mode){
   if(!dbChosen.size||dbChosen.size>50)throw Error('Select between 1 and 50 structures.');
   const project=projects.find(p=>p.upload_id===$('dbTarget').value&&p.writable);

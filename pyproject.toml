@@ -31,7 +31,7 @@ dependencies = [
     "numpy",
     "scipy",
     "pint",
-    "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@ea2720ff228c4977a56ac1a5b46d2ef9c826e025"
+    "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@e4012b8d0cbb61d8b1c9501467c9aa2617f74720"
 ]
 
 [project.urls]

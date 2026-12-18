@@ -150,7 +150,7 @@ function dbSyncProjects(){
 let dbRunning=null;
 function dbProgress(task,label){
   const progress=task.progress||{},providers=progress.providers||[];
-  const pending=providers.filter(p=>['queued','running'].includes(p.state)).length;
+  const pending=providers.filter(p=>['queued','running','native COD'].includes(p.state)).length;
   $('dbProgress').hidden=!providers.length;
   $('dbProgress').max=providers.length||1;
   $('dbProgress').value=providers.length-pending;
@@ -229,7 +229,7 @@ function dbRenderSummary(){
   $('dbCoverage').className=s.partial?'db-warning small':'muted small';
   $('dbCoverage').textContent=s.partial?'Partial search: one or more endpoints failed or may be truncated. Family counts describe retrieved records only.':'Search completed with no reported truncation or provider errors.';
   const reports=$('dbReports');reports.replaceChildren();const table=document.createElement('table');
-  for(const r of s.database_reports){const row=table.insertRow();dbCell(row,r.database.name);dbCell(row,r.retrieved??'—');dbCell(row,r.error?'Error: '+r.error:r.possibly_truncated?'Possibly truncated':'Completed')}
+  for(const r of s.database_reports){const row=table.insertRow();dbCell(row,r.database.name);dbCell(row,r.endpoint||r.database.url);dbCell(row,r.retrieved??'—');dbCell(row,r.error?'Error: '+r.error:r.possibly_truncated?'Possibly truncated':'Completed')}
   reports.append(table);
   $('dbExcluded').textContent=[...(s.provider_notes||[]),...s.dropped.map(r=>r.key+': '+r.reason)].join('\n')||'No exclusions or notes.';
   dbProviderSources=new Set(s.provider_sources||[]);

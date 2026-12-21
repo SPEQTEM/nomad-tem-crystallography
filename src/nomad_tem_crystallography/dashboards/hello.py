@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .centering import detection_image, masked, prepare_dp
 from .database import register_database_routes
 from .database_ui import attach_database_ui
-from .indexing import IndexInput, index_selected
+from .indexing import IndexInput, RingIndexInput, index_rings, index_selected
 from .nxdata import calibration_for, is_nxdata_signal
 from .powder import powder_profile
 
@@ -349,6 +349,11 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <input id="cifInput" type="file" accept=".cif" multiple hidden>
 <p class="muted small">Double-click to add a structure. Multiple CIFs can be used together.</p>
 </details>
+<div id="ringSearch" hidden>
+<label for="ringElements">Elements for automatic CIF search (e.g. <code>Si O</code>)</label>
+<input id="ringElements" type="text" placeholder="Si O" aria-label="Chemical elements for automatic CIF search" autocomplete="off">
+<div class="actions"><button class="secondary" id="ringAutoSearch" disabled>Search CIF automatically</button><button class="secondary" id="ringSelectCif" disabled>Select CIF</button></div>
+</div>
 <div id="cifSelected" class="cif-list"></div>
 <div class="actions"><button id="index" disabled>Index selected peaks</button></div>
 </section>
@@ -357,7 +362,8 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <section class="card"><div class="plots"><div><h2>Input image</h2><canvas id="original" width="256" height="256"></canvas></div><div><button id="mode" hidden class="secondary" style="float:right;margin:0;padding:3px 7px;font-size:12px">Switch to rings</button><h2 id="plotTitle">Reciprocal space (log)</h2><canvas id="fft" width="256" height="256"></canvas></div></div><p id="summary" class="muted">Select an image to preview it.</p><p id="status" role="status" class="muted small">Ready.</p></section>
 <section id="ringTable" class="card" hidden><h2>Powder rings</h2>
 <p class="small muted">Gaussian fit with local linear background. Uncheck rings to hide them and omit them from CSV.</p>
-<div class="scroll"><table><thead><tr><th>Use</th><th>#</th><th>q (Å⁻¹)</th><th>d (Å)</th><th>FWHM (Å⁻¹)</th><th>Height</th><th>RMS</th></tr></thead><tbody id="ringRows"></tbody></table></div></section>
+<div class="scroll"><table><thead><tr><th>Use</th><th>#</th><th>q (Å⁻¹)</th><th>d (Å)</th><th>FWHM (Å⁻¹)</th><th>Height</th><th>RMS</th><th>hkl</th></tr></thead><tbody id="ringRows"></tbody></table></div></section>
+<section class="card" id="ringIndexResults" hidden><h2>Ring indexing hypotheses</h2><p id="ringIndexSummary" class="muted small"></p><p class="muted small">Powder phase matching against candidate phases; XRD intensities are approximate priors for TEM. Click a hypothesis to label rings with hkl.</p><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Matched rings</th><th>RMS q (Å⁻¹)</th><th>Score</th><th>Intensity F1</th></tr></thead><tbody id="ringHypotheses"></tbody></table></div></section>
 <section class="card" id="spotTable"><h2>Detected reflections <span class="stat" id="count"></span></h2><p class="muted small">q = 1/d; reciprocal coordinates are in Å⁻¹ and distances are in Å. Uncheck a reflection to exclude it from the exported selection.</p><div class="scroll"><table><thead><tr><th>Use</th><th>qx</th><th>qy</th><th>q</th><th>d (Å)</th><th>Relative signal</th><th>Friedel</th><th>hkl</th></tr></thead><tbody id="peaks"></tbody></table></div></section>
 <section class="card" id="indexResults" hidden><h2>Indexing hypotheses</h2><p id="indexSummary" class="muted small"></p><p class="muted small">Geometric indexing only: no structure-factor or intensity validation. Click a candidate to label matched reflections. Equivalent orientations can remain ambiguous.</p><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Zone axis [uvw]</th><th>Matched groups</th><th>RMS (Å⁻¹)</th><th>Score</th></tr></thead><tbody id="hypotheses"></tbody></table></div></section>
 </div></div></main>
@@ -427,7 +433,9 @@ function refreshMode(){
   $('mode').textContent=ringMode?'Switch to spots':'Switch to rings';
   $('plotTitle').textContent=ringMode?'Radial profile':'Reciprocal space (log)';
   $('analyze').textContent=ringMode?'Fit rings':'Detect peaks';
-  $('spotFilters').hidden=$('spotTable').hidden=$('cifExplorer').parentNode.hidden=ringMode;
+  $('spotFilters').hidden=$('spotTable').hidden=ringMode;
+  $('ringSearch').hidden=!ringMode;
+  $('index').textContent=ringMode?'Index rings':'Index selected peaks';
   $('pairOption').hidden=!dp||ringMode;
   $('ringTable').hidden=!ringMode;
   $('bgOption').hidden=!ringMode;
@@ -502,6 +510,7 @@ function renderRings(){
     check.type='checkbox';check.checked=!excluded.has(i);row.insertCell().append(check);
     check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};
     for(const n of [i+1,r.q.toFixed(5),r.d.toFixed(4),r.fwhm.toPrecision(4),r.amplitude.toPrecision(4),r.rms.toPrecision(3)])row.insertCell().textContent=n;
+    row.insertCell().textContent=ringHklLabels().get(i)||'—';
     if(!check.checked)return;
     left.strokeStyle='#36e4df';left.beginPath();left.ellipse(x,y,r.q/sx/scale,r.q/sy/scale,0,0,2*Math.PI);left.stroke();
     const u=X(r.q),v=Y(values[Math.round(r.q/step)]);
@@ -516,7 +525,7 @@ function setControls(){
   for(const n of $('ringRows').querySelectorAll('input'))n.disabled=busy;
 
   const p=selectedProject(),d=currentDataset();
-  for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset','cifProject','cifInput'])$(id).disabled=busy;
+  for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset','cifProject','cifInput','ringElements'])$(id).disabled=busy;
   $('up').disabled=busy||!folder||!p;
   $('import').disabled=busy||!p?.writable;
   $('refreshFolder').disabled=busy||!p;
@@ -527,8 +536,17 @@ function setControls(){
   $('importCif').disabled=busy||!cp?.writable||cifs.size>=maxCifs;
   $('clearCifs').disabled=busy||!cifs.size;
   const count=result?.peaks.filter(selected).length||0;
-  $('index').disabled=busy||!cifs.size||count<3||count>maxIndexPeaks;
-  $('index').title=count>maxIndexPeaks?'Select at most '+maxIndexPeaks+' reflections.':'Index the selected calibrated peaks against the loaded CIFs.';
+  const ringCount=result?.rings?result.rings.filter((r,i)=>!excluded.has(i)).length:0;
+  if(ringMode){
+    $('index').disabled=busy||!cifs.size||ringCount<2;
+    $('index').title='Index the fitted rings against the loaded CIFs (at least 2 rings).';
+    $('ringAutoSearch').disabled=busy||!result?.rings||ringCount<2;
+    $('ringSelectCif').disabled=busy;
+  }else{
+    $('index').disabled=busy||!cifs.size||count<3||count>maxIndexPeaks;
+    $('index').title=count>maxIndexPeaks?'Select at most '+maxIndexPeaks+' reflections.':'Index the selected calibrated peaks against the loaded CIFs.';
+    $('ringAutoSearch').disabled=true;$('ringSelectCif').disabled=true;
+  }
   $('cifMeta').textContent=cifs.size?cifs.size+' CIF(s) selected':'No CIF selected';
   $('analyze').disabled=busy||!views||(!demoMode&&(!blob||!d?.calibration));
   $('runRefine').disabled=$('autoOrigin').disabled=$('analyze').disabled;
@@ -737,6 +755,7 @@ function syncCifProjects(){
 }
 function clearIndexing(){
   indexing=null;activeHypothesis=null;$('indexResults').hidden=true;$('hypotheses').replaceChildren();$('indexSummary').textContent='';
+  $('ringIndexResults').hidden=true;$('ringHypotheses').replaceChildren();$('ringIndexSummary').textContent='';
 }
 function invalidateIndexing(){
   clearIndexing();$('saved').hidden=true;$('saved').textContent='';render();setControls();
@@ -802,6 +821,15 @@ $('cifInput').onchange=()=>guarded(async()=>{
   for(const file of files)await addCif(p,'',file.name,file,true);
   await listCifFolder(cifFolder);status('CIF files imported and selected.');
 });
+function ringHklLabels(){
+  const labels=new Map();
+  if(!activeHypothesis||!result?.rings)return labels;
+  for(const match of activeHypothesis.matches){
+    const hkl=match.hkls?.[0];
+    if(match.ring_index!==undefined&&hkl)labels.set(match.ring_index,hkl.join(' '));
+  }
+  return labels;
+}
 function hklLabels(){
   const labels=new Map();
   if(!activeHypothesis||!result)return labels;
@@ -831,7 +859,41 @@ function showIndexing(){
     for(const value of values)row.insertCell().textContent=value;
   }
 }
+function showRingIndexing(){
+  const target=$('ringHypotheses');target.replaceChildren();
+  $('ringIndexResults').hidden=!indexing||!result?.rings;
+  if(!indexing||!result?.rings)return;
+  const failed=Object.keys(indexing.provider_errors||{}).length;
+  $('ringIndexSummary').textContent=indexing.structures.length+' candidate phase(s) · '+indexing.hypotheses.length+' hypotheses · '+indexing.solutions.length+' proposed component(s) · '+indexing.unassigned_ring_indices.length+' unassigned rings'
+    +(indexing.filter?' · filter: '+indexing.filter:'')
+    +(failed?' · '+failed+' provider(s) failed, results may be partial':'');
+  const display=indexing.hypotheses.slice(0,20);
+  if(!display.length){
+    const row=target.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.textContent='No candidate phase matched the fitted rings. Check calibration, elements or CIFs.';return;
+  }
+  for(const candidate of display){
+    const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
+    const activate=()=>{if(busy)return;activeHypothesis=candidate;showRingIndexing();render()};
+    row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
+    const values=[candidate.phase_label+' · '+(candidate.formula||''),candidate.matches.length+' / '+result.rings.length,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2),candidate.intensity_f1.toFixed(2)];
+    for(const value of values)row.insertCell().textContent=value;
+  }
+}
 $('index').onclick=()=>guarded(async()=>{
+  if(ringMode){
+    if(!result?.rings)throw Error('Fit rings first.');
+    if(!cifs.size)throw Error('Select or import at least one CIF.');
+    const rings=result.rings.flatMap((r,i)=>excluded.has(i)?[]:[{...r,index:i}]);
+    if(rings.length<2)throw Error('Keep at least 2 rings for indexing.');
+    const structures=[...cifs.values()];
+    clearIndexing();render();status('Indexing rings against selected CIFs…');
+    const payload={rings,cifs:structures.map(c=>({name:c.name,text:c.text})),center:result.center,center_source:result.center_source,pixel_size:result.pixel_size,q_step:result.q_step};
+    indexing=await json(new URL('index_rings',root),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256}});
+    activeHypothesis=indexing.hypotheses[0]||null;
+    showRingIndexing();render();status(activeHypothesis?'Ring indexing complete. Review the phase hypotheses.':'No candidate phase matched the fitted rings.');
+    return;
+  }
   if(!result||!cifs.size)throw Error('Detect and select peaks and load CIFs first.');
   const peaks=result.peaks.flatMap((p,index)=>selected(p,index)?[{...p,index}]:[]);
   if(peaks.length<3||peaks.length>maxIndexPeaks)throw Error('Select between 3 and '+maxIndexPeaks+' peaks.');
@@ -842,6 +904,20 @@ $('index').onclick=()=>guarded(async()=>{
   indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256,...(structures[i].database_provenance?{database_provenance:structures[i].database_provenance}:{})}});
   activeHypothesis=indexing.hypotheses[0]||null;
   $('cifExplorer').open=false;showIndexing();render();status(activeHypothesis?'Indexing complete. Review the geometric hypotheses.':'No supported indexing hypothesis.');
+});
+$('ringSelectCif').onclick=()=>{if(busy)return;$('cifExplorer').open=true};
+$('ringAutoSearch').onclick=()=>guarded(async()=>{
+  if(!result?.rings)throw Error('Fit rings first.');
+  const elements=$('ringElements').value.split(/[\s,;]+/).filter(Boolean);
+  if(!elements.length||elements.length>8)throw Error('Enter between 1 and 8 element symbols (e.g. Si O).');
+  const rings=result.rings.flatMap((r,i)=>excluded.has(i)?[]:[{...r,index:i}]);
+  if(rings.length<2)throw Error('Keep at least 2 rings for indexing.');
+  clearIndexing();render();status('Searching structure databases for '+elements.join(' ')+' and indexing rings…');
+  const payload={rings,elements,center:result.center,center_source:result.center_source,pixel_size:result.pixel_size,q_step:result.q_step};
+  indexing=await json(new URL('index_rings',root),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  activeHypothesis=indexing.hypotheses[0]||null;
+  showRingIndexing();render();
+  status(activeHypothesis?'Automatic search complete: '+indexing.structures.length+' candidate phase(s) tested.':'No candidate phase matched the fitted rings.');
 });
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}
@@ -962,6 +1038,15 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
             try:
                 data = IndexInput.model_validate_json(payload)
                 return await run_in_threadpool(index_selected, data)
+            except (ValueError, RuntimeError) as exc:
+                raise HTTPException(400, str(exc)) from exc
+
+        @app.post('/index_rings', dependencies=[Depends(login)])
+        async def index_rings_route(request: Request):
+            payload = await _payload(request)
+            try:
+                data = RingIndexInput.model_validate_json(payload)
+                return await run_in_threadpool(index_rings, data)
             except (ValueError, RuntimeError) as exc:
                 raise HTTPException(400, str(exc)) from exc
 

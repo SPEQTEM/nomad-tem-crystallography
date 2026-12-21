@@ -210,13 +210,30 @@ def _ring_detection(data: RingIndexInput):
 
 def _auto_phases(elements, limit):
     """Candidate phases from a federated OPTIMADE/COD search by exact element set."""
+    import concurrent.futures
+
     from optimade.adapters.structures import Structure as OptimadeStructure
     from pymatgen.core import Structure
 
     from crystal_resolver.search import OptimadeSearch
 
-    search = OptimadeSearch()
-    filter_string, records = search.search_elements(elements)
+    # Same budgets as catalog_worker.acquire: bounded per-request timeout and
+    # retries, plus a 90 s global deadline, so a stalling provider cannot hang
+    # the request indefinitely. The orphaned thread still finishes on its own
+    # thanks to http_timeout; the caller is released immediately on timeout.
+    search = OptimadeSearch(http_timeout=12, max_attempts=2, max_results_per_provider=limit)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        future = pool.submit(search.search_elements, elements)
+        try:
+            filter_string, records = future.result(timeout=90)
+        except concurrent.futures.TimeoutError as exc:
+            raise ValueError(
+                'Structure database search exceeded the 90 s global budget; '
+                'retry or narrow the element set.'
+            ) from exc
+    finally:
+        pool.shutdown(wait=False)
     phases, skipped = [], []
     for record in records[:limit]:
         try:

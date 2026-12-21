@@ -349,11 +349,6 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <input id="cifInput" type="file" accept=".cif" multiple hidden>
 <p class="muted small">Double-click to add a structure. Multiple CIFs can be used together.</p>
 </details>
-<div id="ringSearch" hidden>
-<label for="ringElements">Elements for automatic CIF search (e.g. <code>Si O</code>)</label>
-<input id="ringElements" type="text" placeholder="Si O" aria-label="Chemical elements for automatic CIF search" autocomplete="off">
-<div class="actions"><button class="secondary" id="ringAutoSearch" disabled>Search CIF automatically</button><button class="secondary" id="ringSelectCif" disabled>Select CIF</button></div>
-</div>
 <div id="cifSelected" class="cif-list"></div>
 <div class="actions"><button id="index" disabled>Index selected peaks</button></div>
 </section>
@@ -434,7 +429,6 @@ function refreshMode(){
   $('plotTitle').textContent=ringMode?'Radial profile':'Reciprocal space (log)';
   $('analyze').textContent=ringMode?'Fit rings':'Detect peaks';
   $('spotFilters').hidden=$('spotTable').hidden=ringMode;
-  $('ringSearch').hidden=!ringMode;
   $('index').textContent=ringMode?'Index rings':'Index selected peaks';
   $('pairOption').hidden=!dp||ringMode;
   $('ringTable').hidden=!ringMode;
@@ -482,6 +476,7 @@ $('original').onclick=e=>{
 };
 function renderRings(){
   const {profile,rings,q_step:step,center,pixel_size:[sx,sy],reciprocal}=result;
+  const labels=ringHklLabels();
   const left=draw('original',reciprocal),scale=reciprocal.step;
   const [x,y]=center.map(v=>(v+0.5)/scale);
   left.strokeStyle='#ffcb54';left.beginPath();
@@ -510,11 +505,11 @@ function renderRings(){
     check.type='checkbox';check.checked=!excluded.has(i);row.insertCell().append(check);
     check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};
     for(const n of [i+1,r.q.toFixed(5),r.d.toFixed(4),r.fwhm.toPrecision(4),r.amplitude.toPrecision(4),r.rms.toPrecision(3)])row.insertCell().textContent=n;
-    row.insertCell().textContent=ringHklLabels().get(i)||'—';
+    row.insertCell().textContent=labels.get(i)||'—';
     if(!check.checked)return;
     left.strokeStyle='#36e4df';left.beginPath();left.ellipse(x,y,r.q/sx/scale,r.q/sy/scale,0,0,2*Math.PI);left.stroke();
     const u=X(r.q),v=Y(values[Math.round(r.q/step)]);
-    g.fillStyle='#b14820';g.beginPath();g.arc(u,v,4,0,Math.PI*2);g.fill();g.fillText(i+1,u-4,v-9);
+    g.fillStyle='#b14820';g.beginPath();g.arc(u,v,4,0,Math.PI*2);g.fill();const hkl=labels.get(i);g.fillText(hkl?(i+1)+' ('+hkl+')':String(i+1),u-4,v-9);
   });
   $('summary').textContent=(rings.length-excluded.size)+' / '+rings.length+' rings · center '+center.map(v=>v.toFixed(2)).join(', ')+' px ('+result.center_source+') · complete annuli only';
   setControls();
@@ -525,7 +520,7 @@ function setControls(){
   for(const n of $('ringRows').querySelectorAll('input'))n.disabled=busy;
 
   const p=selectedProject(),d=currentDataset();
-  for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset','cifProject','cifInput','ringElements'])$(id).disabled=busy;
+  for(const id of ['project','refreshProjects','file','demo','dataset','sensitivity','threshold','reset','cifProject','cifInput'])$(id).disabled=busy;
   $('up').disabled=busy||!folder||!p;
   $('import').disabled=busy||!p?.writable;
   $('refreshFolder').disabled=busy||!p;
@@ -540,12 +535,9 @@ function setControls(){
   if(ringMode){
     $('index').disabled=busy||!cifs.size||ringCount<2;
     $('index').title='Index the fitted rings against the loaded CIFs (at least 2 rings).';
-    $('ringAutoSearch').disabled=busy||!result?.rings||ringCount<2;
-    $('ringSelectCif').disabled=busy;
   }else{
     $('index').disabled=busy||!cifs.size||count<3||count>maxIndexPeaks;
     $('index').title=count>maxIndexPeaks?'Select at most '+maxIndexPeaks+' reflections.':'Index the selected calibrated peaks against the loaded CIFs.';
-    $('ringAutoSearch').disabled=true;$('ringSelectCif').disabled=true;
   }
   $('cifMeta').textContent=cifs.size?cifs.size+' CIF(s) selected':'No CIF selected';
   $('analyze').disabled=busy||!views||(!demoMode&&(!blob||!d?.calibration));
@@ -904,20 +896,6 @@ $('index').onclick=()=>guarded(async()=>{
   indexing.structures.forEach((s,i)=>{s.source={upload_id:structures[i].upload_id,path:structures[i].path,sha256:structures[i].source_sha256,...(structures[i].database_provenance?{database_provenance:structures[i].database_provenance}:{})}});
   activeHypothesis=indexing.hypotheses[0]||null;
   $('cifExplorer').open=false;showIndexing();render();status(activeHypothesis?'Indexing complete. Review the geometric hypotheses.':'No supported indexing hypothesis.');
-});
-$('ringSelectCif').onclick=()=>{if(busy)return;$('cifExplorer').open=true};
-$('ringAutoSearch').onclick=()=>guarded(async()=>{
-  if(!result?.rings)throw Error('Fit rings first.');
-  const elements=$('ringElements').value.split(/[\s,;]+/).filter(Boolean);
-  if(!elements.length||elements.length>8)throw Error('Enter between 1 and 8 element symbols (e.g. Si O).');
-  const rings=result.rings.flatMap((r,i)=>excluded.has(i)?[]:[{...r,index:i}]);
-  if(rings.length<2)throw Error('Keep at least 2 rings for indexing.');
-  clearIndexing();render();status('Searching structure databases for '+elements.join(' ')+' and indexing rings…');
-  const payload={rings,elements,center:result.center,center_source:result.center_source,pixel_size:result.pixel_size,q_step:result.q_step};
-  indexing=await json(new URL('index_rings',root),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  activeHypothesis=indexing.hypotheses[0]||null;
-  showRingIndexing();render();
-  status(activeHypothesis?'Automatic search complete: '+indexing.structures.length+' candidate phase(s) tested.':'No candidate phase matched the fitted rings.');
 });
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}

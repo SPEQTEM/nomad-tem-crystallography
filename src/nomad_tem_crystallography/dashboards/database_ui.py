@@ -36,7 +36,8 @@ CSS = r'''
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
 #dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:9%}
 #dbMembers th:nth-child(7),#dbMembers td:nth-child(7){width:76px}
-.db-viewer3d{width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px}
+.db-viewer3d{width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
+.db-viewer3d canvas{width:100%!important;height:100%!important}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
 .db-row-active{background:#e2f0f5}.db-table-scroll button{margin:0;padding:4px 7px;font-size:12px}
 .db-origin{font-size:12px;color:var(--muted)}
@@ -322,23 +323,40 @@ async function dbInspect(key){return dbPost('jobs/'+dbJob+'/inspect',{key})}
 async function dbShow3D(key){
   const data=await dbInspect(key);const $3Dmol=await dbMol();
   const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
-  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
+  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white',width:v.clientWidth,height:v.clientHeight});
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
-  viewer.zoomTo();viewer.render();
+  viewer.zoomTo();viewer.render();viewer.resize();
+  new ResizeObserver(()=>{viewer.resize();viewer.render()}).observe(v);
 }
-async function dbShowReflections(key){
-  const data=await dbInspect(key);const c=$('dbReflPlot');c.hidden=false;
+let dbReflData=null,dbReflView=null;
+function dbDrawReflections(){
+  const c=$('dbReflPlot');if(!c||!dbReflData)return;c.hidden=false;
   const ctx=c.getContext('2d'),W=c.width,H=c.height,ml=56,mr=12,mt=18,mb=34;
-  const rs=data.reflections||[];const qmax=Math.max(0.1,...rs.map(r=>r.q));
+  const rs=dbReflData.reflections||[];if(!rs.length)return;
   const imax=Math.max(0.1,...rs.map(r=>r.intensity));
-  const x=q=>ml+(W-ml-mr)*(q/qmax),y=i=>H-mb-(H-mt-mb)*(i/imax);
+  const qFull=Math.max(0.1,...rs.map(r=>r.q));
+  if(!dbReflView)dbReflView=[0,qFull];
+  const [q0,q1]=dbReflView;const span=Math.max(1e-6,q1-q0);
+  const x=q=>ml+(W-ml-mr)*((q-q0)/span),y=i=>H-mb-(H-mt-mb)*(i/imax);
   ctx.clearRect(0,0,W,H);ctx.strokeStyle='#888';ctx.fillStyle='#888';ctx.font='11px sans-serif';
   ctx.beginPath();ctx.moveTo(ml,mt);ctx.lineTo(ml,H-mb);ctx.lineTo(W-mr,H-mb);ctx.stroke();
-  ctx.fillText('q (Å⁻¹)',W-mr-52,H-mb+22);ctx.save();ctx.translate(14,H/2+30);ctx.rotate(-Math.PI/2);ctx.fillText('relative intensity (XRD prior)',0,0);ctx.restore();
-  for(let t=0;t<=qmax;t+=Math.max(0.5,Math.round(qmax/8)*0.5)){ctx.fillText(t.toFixed(1),x(t)-8,H-mb+14);ctx.beginPath();ctx.moveTo(x(t),H-mb);ctx.lineTo(x(t),H-mb+4);ctx.stroke()}
+  ctx.fillText('q (Å⁻¹) — rotella per zoom, doppio click per reset',ml+6,H-mb+28);
+  ctx.save();ctx.translate(14,H/2+30);ctx.rotate(-Math.PI/2);ctx.fillText('relative intensity (XRD prior)',0,0);ctx.restore();
+  const step=Math.max(0.1,Math.round(span/8*10)/10);
+  for(let t=Math.ceil(q0/step)*step;t<=q1;t+=step){ctx.fillText(t.toFixed(1),x(t)-8,H-mb+14);ctx.beginPath();ctx.moveTo(x(t),H-mb);ctx.lineTo(x(t),H-mb+4);ctx.stroke()}
   ctx.strokeStyle='#b14820';
-  for(const r of rs){const px=x(r.q),py=y(r.intensity);ctx.beginPath();ctx.moveTo(px,H-mb);ctx.lineTo(px,py);ctx.stroke();
-    ctx.fillStyle='#333';ctx.fillText('('+r.hkls.map(h=>h.join(' ')).join(', ')+')',Math.min(px+2,W-70),Math.max(py-3,10));ctx.fillStyle='#888'}
+  const inView=rs.filter(r=>r.q>=q0&&r.q<=q1);
+  for(const r of inView){const px=x(r.q),py=y(r.intensity);ctx.beginPath();ctx.moveTo(px,H-mb);ctx.lineTo(px,py);ctx.stroke()}
+  const labeled=[...inView].sort((a,b)=>b.intensity-a.intensity).slice(0,12);
+  ctx.fillStyle='#333';
+  for(const r of labeled){const px=x(r.q),py=y(r.intensity);ctx.fillText('('+r.hkls.map(h=>h.join(' ')).join(', ')+')',Math.min(px+2,W-78),Math.max(py-3,10))}
+}
+async function dbShowReflections(key){
+  dbReflData=await dbInspect(key);dbReflView=null;
+  dbDrawReflections();
+  const c=$('dbReflPlot');
+  c.onwheel=e=>{e.preventDefault();const W=c.width,ml=56,mr=12;const rs=dbReflData.reflections||[];const qFull=Math.max(0.1,...rs.map(r=>r.q));if(!dbReflView)dbReflView=[0,qFull];const [q0,q1]=dbReflView;const q=q0+(e.offsetX-ml)/(W-ml-mr)*(q1-q0);const f=e.deltaY>0?1.25:0.8;const nq0=Math.max(0,q-(q-q0)*f),nq1=Math.min(qFull,q+(q1-q)*f);if(nq1-nq0>1e-3){dbReflView=[nq0,nq1];dbDrawReflections()}},{passive:false};
+  c.ondblclick=()=>{dbReflView=null;dbDrawReflections()};
 }
 async function dbApplyFilters(){dbFilter=dbReadFilters();dbPage=1;dbFamily=null;$('dbFamilyDetail').hidden=true;await dbLoadFamilies()}
 $('dbApply').onclick=()=>dbGuard(dbApplyFilters);

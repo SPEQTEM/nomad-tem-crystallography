@@ -36,7 +36,7 @@ CSS = r'''
 #dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:28%}
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
 #dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:76px}
-.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
+.db-viewer-row{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}.db-viewer-row.split{grid-template-columns:1fr 1fr}.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;overflow:hidden}.db-saed-wrap{border:1px solid var(--line);border-radius:5px;background:var(--bg);display:flex;align-items:center;justify-content:center;min-height:420px;overflow:hidden}.db-saed-wrap canvas{max-width:100%;height:auto}
 .db-viewer3d canvas{display:block;position:absolute;left:0;top:0}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
 .db-row-active{background:#e2f0f5}.db-table-scroll button{margin:0;padding:4px 7px;font-size:12px}
@@ -115,7 +115,7 @@ PANEL = r'''
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
 <div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Record</th><th style="text-align:left;padding:8px">Origin</th><th style="text-align:left;padding:8px">Authors</th><th style="text-align:left;padding:8px">DOI</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
-<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbProj">projection</label><select id="dbProj"><option value="perspective">perspective</option><option value="orthographic">orthographic</option></select><label class="small muted" for="dbZoneU">zone [u v w]</label><input id="dbZoneU" type="number" value="0" style="width:44px"><input id="dbZoneV" type="number" value="0" style="width:44px"><input id="dbZoneW" type="number" value="1" style="width:44px"><button class="secondary" id="dbSaed" type="button">SAED pattern</button></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><canvas id="dbSaedPlot" width="520" height="520" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
+<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbZoneU">zone [u v w]</label><input id="dbZoneU" type="number" value="0" style="width:44px"><input id="dbZoneV" type="number" value="0" style="width:44px"><input id="dbZoneW" type="number" value="1" style="width:44px"><button class="secondary" id="dbSaed" type="button">SAED pattern</button></div><div id="dbViewerRow" class="db-viewer-row" hidden><div id="dbViewer3d" class="db-viewer3d"></div><div id="dbSaedWrap" class="db-saed-wrap" hidden><canvas id="dbSaedPlot" width="520" height="520"></canvas></div></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
 </div>
 </div>
@@ -321,50 +321,82 @@ function dbShowRecord(m){
   if(m.doi){const a=document.createElement('a');a.textContent='Publication DOI';a.href='https://doi.org/'+encodeURI(m.doi);a.target='_blank';a.rel='noopener noreferrer';$('dbRecordLinks').append(a)}
   const data={formula:m.formula,provider:m.provider,provider_url:m.provider_url,structure_id:m.structure_id,optimization_type:m.optimization_type,nsites:m.nsites,structure_features:m.structure_features,metadata:m.metadata};
   $('dbRecordMeta').textContent=JSON.stringify(data,null,2);$('dbAliases').textContent=JSON.stringify({aliases:m.aliases,reasons:m.canonicalization_reasons},null,2);
+  dbRecordKey=m.key;
   $('dbView3d').onclick=()=>dbGuard(()=>dbShow3D(m.key));
   $('dbRefl').onclick=()=>dbGuard(()=>dbShowReflections(m.key));
-  $('dbProj').onchange=()=>{if(dbViewer3d){dbViewer3d.setViewStyle({style:$('dbProj').value==='orthographic'?'orthographic':'perspective'});dbViewer3d.zoomTo();dbViewer3d.render()}};
   $('dbSaed').onclick=()=>dbGuard(()=>dbShowSaed(m.key));
+  for(const id of ['dbZoneU','dbZoneV','dbZoneW'])$(id).onchange=()=>{if(dbRecordKey&&!$('dbSaedWrap').hidden)dbGuard(()=>dbShowSaed(dbRecordKey))};
 }
-let dbViewer3d=null;
-async function dbShowSaed(key){
-  const zone=[...['dbZoneU','dbZoneV','dbZoneW'].map(id=>Math.round(Number($(id).value)||0))];
-  const data=await dbPost('jobs/'+dbJob+'/inspect',{key,zone_axis:zone});
-  const spots=data.saed||[];const c=$('dbSaedPlot');c.hidden=false;
-  const dpr=window.devicePixelRatio||1;const cssW=520,cssH=520;
-  if(c.width!==cssW*dpr){c.width=cssW*dpr;c.height=cssH*dpr;c.style.width=cssW+'px';c.style.height=cssH+'px'}
+let dbViewer3d=null,dbRecordKey=null;
+function dbCurrentSupercell(){return [1,1,1].map((d,i)=>Math.min(4,Math.max(1,Math.round(Number([$('dbSupA'),$('dbSupB'),$('dbSupC')][i].value)||1))))}
+function dbCurrentZone(){return ['dbZoneU','dbZoneV','dbZoneW'].map(id=>Math.round(Number($(id).value)||0))}
+function dbDrawSaed(spots,zone,err){
+  const c=$('dbSaedPlot');const dpr=window.devicePixelRatio||1;
+  const cssW=Math.max(280,Math.min(520,($('dbSaedWrap').clientWidth||536)-16)),cssH=cssW;
+  if(c.width!==Math.round(cssW*dpr)){c.width=Math.round(cssW*dpr);c.height=Math.round(cssH*dpr);c.style.width=cssW+'px';c.style.height=cssH+'px'}
   const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
   const W=cssW,H=cssH,pad=40,half=W/2;
-  const rmax=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));
-  const sc=(half-pad)/rmax;
   ctx.clearRect(0,0,W,H);ctx.strokeStyle='#888';ctx.fillStyle='#333';ctx.font='11px sans-serif';
   ctx.beginPath();ctx.arc(half,half,half-pad,0,2*Math.PI);ctx.stroke();
-  ctx.fillText('zone axis ['+zone.join(' ')+'] — q axis in Å⁻¹',pad,16);
+  ctx.fillText('SAED · zone axis ['+zone.join(' ')+'] · q in Å⁻¹',pad,16);
+  if(err){ctx.fillText('error: '+err,pad,34);return}
+  if(!spots.length){ctx.fillText('no spots in the selected range',pad,34);return}
+  const rmax=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));
+  const sc=(half-pad)/rmax;
   const imax=Math.max(0.1,...spots.map(s=>s.intensity));
   for(const s of spots){
     const px=half+s.x*sc,py=half-s.y*sc;
     const r=2+6*Math.sqrt(s.intensity/imax);
     ctx.fillStyle='#b14820';ctx.beginPath();ctx.arc(px,py,r,0,2*Math.PI);ctx.fill();
   }
-  for(const s of spots.filter(s=>s.intensity/imax>0.25)){
+  for(const s of spots.filter(s=>s.q>1e-9&&s.intensity/imax>0.25)){
     ctx.fillStyle='#333';ctx.fillText('('+s.hkl.join(' ')+')',half+s.x*sc+5,half-s.y*sc-4);
   }
+}
+function dbOrientViewer(zone,g){
+  if(!dbViewer3d||!g)return;
+  const [a,b,c]=g.abc_angstrom,[al,be,ga]=g.angles_deg.map(x=>x*Math.PI/180);
+  const av=[a,0,0],bv=[b*Math.cos(ga),b*Math.sin(ga),0];
+  const cx=c*Math.cos(be),cy=c*(Math.cos(al)-Math.cos(be)*Math.cos(ga))/Math.sin(ga);
+  const cz=Math.sqrt(Math.max(1e-12,c*c-cx*cx-cy*cy)),cv=[cx,cy,cz];
+  const d=[0,0,0];
+  for(let i=0;i<3;i++)d[i]=zone[0]*av[i]+zone[1]*bv[i]+zone[2]*cv[i];
+  const n=Math.hypot(d[0],d[1],d[2]);if(n<1e-9)return;
+  const v=d.map(x=>x/n);
+  const dot=Math.max(-1,Math.min(1,v[2]));
+  const ax=[v[1],-v[0],0],an=Math.hypot(ax[0],ax[1],ax[2]);
+  try{
+    if(an<1e-6){if(dot<0)dbViewer3d.rotate(180,[1,0,0])}
+    else dbViewer3d.rotate(Math.acos(dot)*180/Math.PI,[ax[0]/an,ax[1]/an,ax[2]/an]);
+    dbViewer3d.zoomTo();dbViewer3d.render();
+  }catch(e){}
+}
+async function dbShowSaed(key){
+  const zone=dbCurrentZone();
+  if(!zone.some(n=>n!==0)){dbStatus('Set a non-zero zone axis [u v w] first.',true);return}
+  const data=await dbPost('jobs/'+dbJob+'/inspect',{key,zone_axis:zone,supercell:dbCurrentSupercell()});
+  if(data.saed_error)dbStatus('SAED pattern failed: '+data.saed_error,true);
+  await dbShow3D(key,data);
+  $('dbViewerRow').classList.add('split');$('dbSaedWrap').hidden=false;
+  dbOrientViewer(zone,data.geometry);
+  dbDrawSaed(data.saed||[],zone,data.saed_error);
 }
 let dbMolPromise=null;
 function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}
 async function dbInspect(key,supercell){return dbPost('jobs/'+dbJob+'/inspect',{key,supercell})}
-async function dbShow3D(key){
-  const sup=[1,1,1].map((d,i)=>Math.min(4,Math.max(1,Math.round(Number([$('dbSupA'),$('dbSupB'),$('dbSupC')][i].value)||1))));
-  const data=await dbInspect(key,sup);const $3Dmol=await dbMol();
-  const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
+async function dbShow3D(key,prefetch){
+  const data=prefetch||await dbInspect(key,dbCurrentSupercell());const $3Dmol=await dbMol();
+  const row=$('dbViewerRow');row.hidden=false;row.classList.remove('split');$('dbSaedWrap').hidden=true;
+  const v=$('dbViewer3d');v.replaceChildren();
   const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
-  const size=()=>{const c=v.querySelector('canvas');if(c){c.width=v.clientWidth||600;c.height=v.clientHeight||420}c&&(c.style.width='100%',c.style.height='100%');viewer.resize()};
+  const size=()=>{const c=v.querySelector('canvas');if(c){c.width=v.clientWidth||600;c.height=v.clientHeight||420;c.style.width='100%';c.style.height='100%'}c&&viewer.resize()};
   size();
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
-  viewer.setViewStyle({style:$('dbProj').value==='orthographic'?'orthographic':'perspective'});
+  try{viewer.setViewStyle({style:'orthographic'})}catch(e){}
   viewer.zoomTo();viewer.render();
   dbViewer3d=viewer;
   new ResizeObserver(()=>{size();viewer.zoomTo();viewer.render()}).observe(v);
+  return data;
 }
 let dbReflData=null,dbReflView=null;
 function dbDrawReflections(){

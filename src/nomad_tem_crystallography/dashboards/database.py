@@ -319,14 +319,20 @@ def _inspect(owner, job_id, key, q_max, supercell=None, zone_axis=None, voltage=
     if supercell and any(n != 1 for n in supercell) and all(1 <= n <= 4 for n in supercell):
         view_cif = structure.make_supercell(supercell).to(fmt='cif')
     saed = None
+    saed_error = None
     if zone_axis and any(int(n) != 0 for n in zone_axis):
-        from crystal_resolver.tools.saed import zone_axis_pattern
-        saed = zone_axis_pattern(structure, tuple(int(n) for n in zone_axis), voltage=voltage)
+        try:
+            from crystal_resolver.tools.saed import zone_axis_pattern
+            saed = zone_axis_pattern(structure, tuple(int(n) for n in zone_axis), voltage=voltage)
+        except Exception as exc:
+            _LOG.exception('SAED zone-axis pattern failed')
+            saed_error = f'{type(exc).__name__}: {exc}'
     return {
         'key': key,
         'cif': view_cif,
         'cif_supercell': supercell if view_cif != exported['cif'] else None,
         'saed': saed,
+        'saed_error': saed_error,
         'record': exported['record'],
         'geometry': exported['geometry'],
         'reflections': [

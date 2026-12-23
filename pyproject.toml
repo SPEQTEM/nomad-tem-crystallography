@@ -29,8 +29,9 @@ dependencies = [
     "fastapi",
     "h5py",
     "numpy",
+    "scipy",
     "pint",
-    "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@4ef59077388e85299d0c85c7fd6d13b4954276e9"
+    "crystal-resolver @ git+https://github.com/SPEQTEM/crystal-resolver.git@e4012b8d0cbb61d8b1c9501467c9aa2617f74720"
 ]
 
 [project.urls]

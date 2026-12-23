@@ -36,8 +36,8 @@ CSS = r'''
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
 #dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:9%}
 #dbMembers th:nth-child(7),#dbMembers td:nth-child(7){width:76px}
-.db-viewer3d{width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
-.db-viewer3d canvas{width:100%!important;height:100%!important}
+.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
+.db-viewer3d canvas{display:block;position:absolute;left:0;top:0}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
 .db-row-active{background:#e2f0f5}.db-table-scroll button{margin:0;padding:4px 7px;font-size:12px}
 .db-origin{font-size:12px;color:var(--muted)}
@@ -324,10 +324,11 @@ async function dbShow3D(key){
   const sup=[1,1,1].map((d,i)=>Math.min(4,Math.max(1,Math.round(Number([$('dbSupA'),$('dbSupB'),$('dbSupC')][i].value)||1))));
   const data=await dbInspect(key,sup);const $3Dmol=await dbMol();
   const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
-  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white',width:v.clientWidth,height:v.clientHeight});
+  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
+  viewer.setSize(v.clientWidth||600,v.clientHeight||420);
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
-  viewer.zoomTo();viewer.render();viewer.resize();
-  new ResizeObserver(()=>{viewer.resize();viewer.render()}).observe(v);
+  viewer.zoomTo();viewer.render();
+  new ResizeObserver(()=>{viewer.setSize(v.clientWidth,v.clientHeight);viewer.zoomTo();viewer.render()}).observe(v);
 }
 let dbReflData=null,dbReflView=null;
 function dbDrawReflections(){

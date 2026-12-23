@@ -32,10 +32,9 @@ CSS = r'''
 #dbFamilies th:nth-child(7),#dbFamilies td:nth-child(7){width:76px}
 #dbMembers th:nth-child(2),#dbMembers td:nth-child(2){width:26%}
 #dbMembers th:nth-child(3),#dbMembers td:nth-child(3){width:10%}
-#dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:9%}
+#dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:28%}
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
-#dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:9%}
-#dbMembers th:nth-child(7),#dbMembers td:nth-child(7){width:76px}
+#dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:76px}
 .db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
 .db-viewer3d canvas{display:block;position:absolute;left:0;top:0}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
@@ -113,7 +112,7 @@ PANEL = r'''
 <div class="db-page"><button class="secondary" id="dbPrev">Previous</button><span id="dbPageInfo" class="small muted"></span><button class="secondary" id="dbNext">Next</button></div>
 </section>
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
-<div class="db-table-scroll"><table><thead><tr><th>Use</th><th>Record</th><th>Origin</th><th>R(obs)</th><th>DOI</th><th>Aliases</th><th>Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
+<div class="db-table-scroll"><table><thead><tr><th>Use</th><th>Record</th><th>Origin</th><th>Authors</th><th>DOI</th><th>Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
 <div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
@@ -269,6 +268,12 @@ function dbSelect(key,label,checked){
 }
 function dbCheck(key,label){const n=document.createElement('input');n.type='checkbox';n.dataset.key=key;n.checked=dbChosen.has(key);n.setAttribute('aria-label','Select '+label);n.onchange=()=>dbSelect(key,label,n.checked);return n}
 function dbOriginsText(counts){return Object.entries(counts||{}).map(([k,v])=>k+' '+v).join(' · ')||'—'}
+function dbAuthorsText(meta){
+  const a=(meta&&meta.authors)||'';if(!a)return '—';
+  const parts=Array.isArray(a)?a:(String(a).split(/\s*;\s*/).filter(Boolean));
+  const first=parts.slice(0,2).join(' & ');
+  return parts.length>2?first+' et al.':(first||'—');
+}
 function dbRenderSelection(){
   const target=$('dbSelected');target.replaceChildren();
   for(const [key,label] of dbChosen){const row=document.createElement('div');row.className='cif-item';const name=document.createElement('span');name.textContent=label;name.title=key;row.append(name,dbButton('×',()=>dbSelect(key,label,false)));target.append(row)}
@@ -300,9 +305,9 @@ async function dbLoadMembers(){
   for(const m of data.items){
     const row=tbody.insertRow();row.insertCell().append(dbCheck(m.key,m.formula+' · '+m.key));
     dbCell(row,m.key+(m.key===f.representative?' (representative)':''));dbCell(row,m.origin);
-    dbCell(row,m.metadata?.robs??'—');
+    dbCell(row,dbAuthorsText(m.metadata));
     const doi=row.insertCell();if(m.doi){const link=document.createElement('a');link.textContent=m.doi;link.href='https://doi.org/'+encodeURI(m.doi);link.target='_blank';link.rel='noopener noreferrer';doi.append(link)}else doi.textContent='—';
-    dbCell(row,m.aliases.length);row.insertCell().append(dbButton('Details',()=>dbShowRecord(m)));
+    row.insertCell().append(dbButton('Details',()=>dbShowRecord(m)));
   }
   $('dbMemberPage').textContent='Page '+dbMemberPage+' / '+Math.max(1,Math.ceil(dbMemberTotal/dbPageSize));
   dbControl();

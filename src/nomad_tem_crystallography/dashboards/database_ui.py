@@ -330,26 +330,31 @@ function dbShowRecord(m){
 let dbViewer3d=null,dbRecordKey=null;
 function dbCurrentSupercell(){return [1,1,1].map((d,i)=>Math.min(4,Math.max(1,Math.round(Number([$('dbSupA'),$('dbSupB'),$('dbSupC')][i].value)||1))))}
 function dbCurrentZone(){return ['dbZoneU','dbZoneV','dbZoneW'].map(id=>Math.round(Number($(id).value)||0))}
+let dbSaedView=null,dbSaedSpots=[],dbSaedZone=[0,0,1];
 function dbDrawSaed(spots,zone,err){
+  dbSaedSpots=spots;dbSaedZone=zone;
   const c=$('dbSaedPlot');const dpr=window.devicePixelRatio||1;
   const cssW=Math.max(280,Math.min(520,($('dbSaedWrap').clientWidth||536)-16)),cssH=cssW;
   if(c.width!==Math.round(cssW*dpr)){c.width=Math.round(cssW*dpr);c.height=Math.round(cssH*dpr);c.style.width=cssW+'px';c.style.height=cssH+'px'}
   const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
   const W=cssW,H=cssH,pad=40,half=W/2;
+  const qFull=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));
+  if(!dbSaedView)dbSaedView=[0,qFull];
+  const [q0,q1]=dbSaedView;const sc=(half-pad)/Math.max(1e-6,q1);
   ctx.clearRect(0,0,W,H);ctx.strokeStyle='#888';ctx.fillStyle='#333';ctx.font='11px sans-serif';
   ctx.beginPath();ctx.arc(half,half,half-pad,0,2*Math.PI);ctx.stroke();
-  ctx.fillText('SAED · zone axis ['+zone.join(' ')+'] · q in Å⁻¹',pad,16);
+  if(q0>1e-9){ctx.beginPath();ctx.arc(half,half,q0*sc,0,2*Math.PI);ctx.stroke()}
+  ctx.fillText('SAED · zone ['+zone.join(' ')+'] · q '+q0.toFixed(2)+'–'+q1.toFixed(2)+' Å⁻¹ · rotella zoom, doppio click reset',pad,16);
   if(err){ctx.fillText('error: '+err,pad,34);return}
   if(!spots.length){ctx.fillText('no spots in the selected range',pad,34);return}
-  const rmax=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));
-  const sc=(half-pad)/rmax;
   const imax=Math.max(0.1,...spots.map(s=>s.intensity));
   for(const s of spots){
+    if(s.q<q0||s.q>q1)continue;
     const px=half+s.x*sc,py=half-s.y*sc;
     const r=2+6*Math.sqrt(s.intensity/imax);
     ctx.fillStyle='#b14820';ctx.beginPath();ctx.arc(px,py,r,0,2*Math.PI);ctx.fill();
   }
-  for(const s of spots.filter(s=>s.q>1e-9&&s.intensity/imax>0.25)){
+  for(const s of spots.filter(s=>s.q>Math.max(q0,1e-9)&&s.q<=q1&&s.intensity/imax>0.25)){
     ctx.fillStyle='#333';ctx.fillText('('+s.hkl.join(' ')+')',half+s.x*sc+5,half-s.y*sc-4);
   }
 }
@@ -379,7 +384,11 @@ async function dbShowSaed(key){
   await dbShow3D(key,data);
   $('dbViewerRow').classList.add('split');$('dbSaedWrap').hidden=false;
   dbOrientViewer(zone,data.geometry);
+  dbSaedView=null;
   dbDrawSaed(data.saed||[],zone,data.saed_error);
+  const c=$('dbSaedPlot');
+  c.onwheel=e=>{e.preventDefault();const spots=dbSaedSpots;if(!spots.length)return;const qFull=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));if(!dbSaedView)dbSaedView=[0,qFull];const [q0,q1]=dbSaedView;const rect=c.getBoundingClientRect();const px=e.clientX-rect.left,py=e.clientY-rect.top;const half=rect.width/2,sc=(half-40)/Math.max(1e-6,q1);const qr=Math.hypot(px-half,py-half)/sc;const f=e.deltaY>0?1.25:0.8;const nq0=Math.max(0,qr-(qr-q0)*f),nq1=Math.min(qFull,qr+(q1-qr)*f);if(nq1-nq0>1e-3){dbSaedView=[nq0,nq1];dbDrawSaed(spots,dbSaedZone)}},{passive:false};
+  c.ondblclick=()=>{dbSaedView=null;dbDrawSaed(dbSaedSpots,dbSaedZone)};
 }
 let dbMolPromise=null;
 function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}

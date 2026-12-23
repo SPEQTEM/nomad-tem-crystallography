@@ -73,6 +73,7 @@ class InspectInput(BaseModel):
     supercell: list[int] | None = Field(default=None, min_length=3, max_length=3)
     zone_axis: list[int] | None = Field(default=None, min_length=3, max_length=3)
     voltage: float = Field(default=300.0, gt=0, le=3000)
+    camera_length_mm: float = Field(default=730.0, gt=0, le=100000)
 
 
 def _owner(user):
@@ -309,7 +310,7 @@ def _candidate(owner, job_id, key):
     return export_record(candidate, query=summary['query'], filter_string=summary['filter'])
 
 
-def _inspect(owner, job_id, key, q_max, supercell=None, zone_axis=None, voltage=300.0):
+def _inspect(owner, job_id, key, q_max, supercell=None, zone_axis=None, voltage=300.0, camera_length_mm=730.0):
     exported = _candidate(owner, job_id, key)
     from pymatgen.core import Structure
     from crystal_resolver.tools.powder import predict_reflections
@@ -323,7 +324,8 @@ def _inspect(owner, job_id, key, q_max, supercell=None, zone_axis=None, voltage=
     if zone_axis and any(int(n) != 0 for n in zone_axis):
         try:
             from crystal_resolver.tools.saed import zone_axis_pattern
-            saed = zone_axis_pattern(structure, tuple(int(n) for n in zone_axis), voltage=voltage)
+            saed = zone_axis_pattern(structure, tuple(int(n) for n in zone_axis), voltage=voltage,
+                                    camera_length=camera_length_mm / 10.0)  # pymatgen wants cm
         except Exception as exc:
             _LOG.exception('SAED zone-axis pattern failed')
             saed_error = f'{type(exc).__name__}: {exc}'
@@ -416,4 +418,4 @@ def register_database_routes(app, login):
     @app.post('/database/jobs/{job_id}/inspect')
     async def inspect(job_id: UUID, query: InspectInput, user=Depends(login)):
         return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max,
-                                      query.supercell, query.zone_axis, query.voltage)
+                                      query.supercell, query.zone_axis, query.voltage, query.camera_length_mm)

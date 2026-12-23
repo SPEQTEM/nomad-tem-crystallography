@@ -21,9 +21,10 @@ CSS = r'''
 .db-actions,.db-page{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .db-page{margin-top:10px;justify-content:space-between}
 .db-table-scroll{overflow:auto;max-height:580px}
-#dbFamilies td,#dbFamilies th,#dbMembers td,#dbMembers th{text-align:left;white-space:normal;vertical-align:middle}
-.db-table-scroll table{width:100%;border-collapse:collapse;table-layout:fixed}
-#dbFamilies td:first-child,#dbMembers td:first-child{width:26px}
+#dbFamilies,#dbMembers{width:100%;border-collapse:collapse;table-layout:fixed}
+#dbFamilies th,#dbFamilies td,#dbMembers th,#dbMembers td{padding:8px;text-align:left;white-space:normal;vertical-align:middle;border-bottom:1px solid var(--line)}
+#dbFamilies th,#dbMembers th{position:static;background:#f0f4f7;font-weight:600}
+#dbFamilies th:first-child,#dbFamilies td:first-child,#dbMembers th:first-child,#dbMembers td:first-child{width:26px;text-align:left}
 #dbFamilies td,#dbMembers td{overflow-wrap:anywhere}
 #dbFamilies th:nth-child(2),#dbFamilies td:nth-child(2){width:15%}
 #dbFamilies th:nth-child(3),#dbFamilies td:nth-child(3){width:11%}

@@ -333,7 +333,11 @@ async function dbShow3D(key){
 let dbReflData=null,dbReflView=null;
 function dbDrawReflections(){
   const c=$('dbReflPlot');if(!c||!dbReflData)return;c.hidden=false;
-  const ctx=c.getContext('2d'),W=c.width,H=c.height,ml=56,mr=12,mt=18,mb=34;
+  const dpr=window.devicePixelRatio||1;
+  const cssW=c.clientWidth||900,cssH=260;
+  if(c.width!==Math.round(cssW*dpr)){c.width=Math.round(cssW*dpr);c.height=Math.round(cssH*dpr);c.style.height=cssH+'px'}
+  const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  const W=cssW,H=cssH,ml=56,mr=12,mt=18,mb=34;
   const rs=dbReflData.reflections||[];if(!rs.length)return;
   const imax=Math.max(0.1,...rs.map(r=>r.intensity));
   const qFull=Math.max(0.1,...rs.map(r=>r.q));
@@ -346,9 +350,10 @@ function dbDrawReflections(){
   ctx.save();ctx.translate(14,H/2+30);ctx.rotate(-Math.PI/2);ctx.fillText('relative intensity (XRD prior)',0,0);ctx.restore();
   const step=Math.max(0.1,Math.round(span/8*10)/10);
   for(let t=Math.ceil(q0/step)*step;t<=q1;t+=step){ctx.fillText(t.toFixed(1),x(t)-8,H-mb+14);ctx.beginPath();ctx.moveTo(x(t),H-mb);ctx.lineTo(x(t),H-mb+4);ctx.stroke()}
-  ctx.strokeStyle='#b14820';
+  ctx.strokeStyle='#b14820';ctx.lineWidth=1.6;
   const inView=rs.filter(r=>r.q>=q0&&r.q<=q1);
   for(const r of inView){const px=x(r.q),py=y(r.intensity);ctx.beginPath();ctx.moveTo(px,H-mb);ctx.lineTo(px,py);ctx.stroke()}
+  ctx.lineWidth=1;
   const labeled=[...inView].sort((a,b)=>b.intensity-a.intensity).slice(0,12);
   ctx.fillStyle='#333';
   for(const r of labeled){const px=x(r.q),py=y(r.intensity);ctx.fillText('('+r.hkls.map(h=>h.join(' ')).join(', ')+')',Math.min(px+2,W-78),Math.max(py-3,10))}

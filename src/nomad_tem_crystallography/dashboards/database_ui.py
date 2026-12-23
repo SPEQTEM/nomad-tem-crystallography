@@ -36,7 +36,7 @@ CSS = r'''
 #dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:28%}
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
 #dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:76px}
-.db-viewer-row{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}.db-viewer-row.split{grid-template-columns:1fr 1fr}.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;overflow:hidden}.db-saed-wrap{border:1px solid var(--line);border-radius:5px;background:var(--bg);display:flex;align-items:center;justify-content:center;min-height:420px;overflow:hidden}.db-saed-wrap canvas{max-width:100%;height:auto}
+.db-viewer-row{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}.db-viewer-row.split{grid-template-columns:1fr 1fr}.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;overflow:hidden}.db-saed-wrap{border:1px solid var(--line);border-radius:5px;background:var(--bg);display:flex;align-items:center;justify-content:center;min-height:420px;overflow:hidden}.db-saed-wrap canvas{max-width:100%;height:auto}.db-legend{position:absolute;top:6px;right:6px;background:rgba(255,255,255,.88);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font-size:12px;display:flex;flex-direction:column;gap:2px;pointer-events:none;z-index:2}.db-legend span{display:flex;align-items:center;gap:6px}.db-swatch{width:10px;height:10px;border-radius:2px;border:1px solid #999;display:inline-block}
 .db-viewer3d canvas{display:block;position:absolute;left:0;top:0}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
 .db-row-active{background:#e2f0f5}.db-table-scroll button{margin:0;padding:4px 7px;font-size:12px}
@@ -402,6 +402,16 @@ async function dbShow3D(key,prefetch){
   size();
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
   try{viewer.setProjection('orthographic')}catch(e){}
+  const legend=document.createElement('div');legend.className='db-legend';
+  const jmol=($3Dmol.elementColors&&$3Dmol.elementColors.Jmol)||{};
+  const elems=[...new Set(viewer.selectedAtoms({}).map(a=>a.elem))].sort();
+  for(const el of elems){
+    const hex=jmol[el]??jmol[el.toUpperCase()]??jmol[el.toLowerCase()]??0xff1493;
+    const row=document.createElement('span'),sw=document.createElement('i');
+    sw.className='db-swatch';sw.style.background='#'+hex.toString(16).padStart(6,'0');
+    row.append(sw,document.createTextNode(el));legend.append(row);
+  }
+  if(elems.length)v.append(legend);
   viewer.zoomTo();viewer.render();
   dbViewer3d=viewer;
   new ResizeObserver(()=>{size();viewer.zoomTo();viewer.render()}).observe(v);

@@ -67,6 +67,11 @@ class ExportInput(BaseModel):
     keys: list[str] = Field(min_length=1, max_length=50)
 
 
+class InspectInput(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    q_max: float = Field(default=4.0, gt=0, le=20)
+
+
 def _owner(user):
     if not getattr(user, 'user_id', None):
         raise HTTPException(401, 'NOMAD login required.')
@@ -301,6 +306,24 @@ def _candidate(owner, job_id, key):
     return export_record(candidate, query=summary['query'], filter_string=summary['filter'])
 
 
+def _inspect(owner, job_id, key, q_max):
+    exported = _candidate(owner, job_id, key)
+    from pymatgen.core import Structure
+    from crystal_resolver.tools.powder import predict_reflections
+    structure = Structure.from_str(exported['cif'], primitive=False)
+    reflections = predict_reflections(structure, q_max)
+    return {
+        'key': key,
+        'cif': exported['cif'],
+        'record': exported['record'],
+        'geometry': exported['geometry'],
+        'reflections': [
+            {'q': r.q, 'hkls': [list(h) for h in r.hkls], 'intensity': r.intensity}
+            for r in reflections
+        ],
+    }
+
+
 def _export(owner, job_id, keys, project_layout=False):
     summary = _summary(owner, job_id)
     files = []
@@ -371,3 +394,7 @@ def register_database_routes(app, login):
     @app.post('/database/jobs/{job_id}/export')
     async def export(job_id: UUID, query: ExportInput, user=Depends(login)):
         return await run_in_threadpool(_export, _owner(user), job_id, query.keys, query.project_layout)
+
+    @app.post('/database/jobs/{job_id}/inspect')
+    async def inspect(job_id: UUID, query: InspectInput, user=Depends(login)):
+        return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max)

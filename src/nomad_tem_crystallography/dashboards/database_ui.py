@@ -22,7 +22,22 @@ CSS = r'''
 .db-page{margin-top:10px;justify-content:space-between}
 .db-table-scroll{overflow:auto;max-height:580px}
 #dbFamilies td,#dbFamilies th,#dbMembers td,#dbMembers th{text-align:left;white-space:normal;vertical-align:middle}
+.db-table-scroll table{width:100%;border-collapse:collapse;table-layout:fixed}
 #dbFamilies td:first-child,#dbMembers td:first-child{width:26px}
+#dbFamilies td,#dbMembers td{overflow-wrap:anywhere}
+#dbFamilies th:nth-child(2),#dbFamilies td:nth-child(2){width:15%}
+#dbFamilies th:nth-child(3),#dbFamilies td:nth-child(3){width:11%}
+#dbFamilies th:nth-child(4),#dbFamilies td:nth-child(4){width:19%}
+#dbFamilies th:nth-child(5),#dbFamilies td:nth-child(5),#dbFamilies th:nth-child(6),#dbFamilies td:nth-child(6){width:9%}
+#dbFamilies th:nth-child(7),#dbFamilies td:nth-child(7){width:76px}
+#dbMembers th:nth-child(2),#dbMembers td:nth-child(2){width:26%}
+#dbMembers th:nth-child(3),#dbMembers td:nth-child(3){width:10%}
+#dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:9%}
+#dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
+#dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:9%}
+#dbMembers th:nth-child(7),#dbMembers td:nth-child(7){width:76px}
+.db-viewer3d{width:100%;height:420px;border:1px solid var(--line);border-radius:5px;margin-top:8px}
+#dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
 .db-row-active{background:#e2f0f5}.db-table-scroll button{margin:0;padding:4px 7px;font-size:12px}
 .db-origin{font-size:12px;color:var(--muted)}
 .db-details{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
@@ -99,7 +114,7 @@ PANEL = r'''
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
 <div class="db-table-scroll"><table><thead><tr><th>Use</th><th>Record</th><th>Origin</th><th>R(obs)</th><th>DOI</th><th>Aliases</th><th>Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
-<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
+<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
 </div>
 </div>
@@ -298,6 +313,32 @@ function dbShowRecord(m){
   if(m.doi){const a=document.createElement('a');a.textContent='Publication DOI';a.href='https://doi.org/'+encodeURI(m.doi);a.target='_blank';a.rel='noopener noreferrer';$('dbRecordLinks').append(a)}
   const data={formula:m.formula,provider:m.provider,provider_url:m.provider_url,structure_id:m.structure_id,optimization_type:m.optimization_type,nsites:m.nsites,structure_features:m.structure_features,metadata:m.metadata};
   $('dbRecordMeta').textContent=JSON.stringify(data,null,2);$('dbAliases').textContent=JSON.stringify({aliases:m.aliases,reasons:m.canonicalization_reasons},null,2);
+  $('dbView3d').onclick=()=>dbGuard(()=>dbShow3D(m.key));
+  $('dbRefl').onclick=()=>dbGuard(()=>dbShowReflections(m.key));
+}
+let dbMolPromise=null;
+function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}
+async function dbInspect(key){return dbPost('jobs/'+dbJob+'/inspect',{key})}
+async function dbShow3D(key){
+  const data=await dbInspect(key);const $3Dmol=await dbMol();
+  const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
+  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
+  viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
+  viewer.zoomTo();viewer.render();
+}
+async function dbShowReflections(key){
+  const data=await dbInspect(key);const c=$('dbReflPlot');c.hidden=false;
+  const ctx=c.getContext('2d'),W=c.width,H=c.height,ml=56,mr=12,mt=18,mb=34;
+  const rs=data.reflections||[];const qmax=Math.max(0.1,...rs.map(r=>r.q));
+  const imax=Math.max(0.1,...rs.map(r=>r.intensity));
+  const x=q=>ml+(W-ml-mr)*(q/qmax),y=i=>H-mb-(H-mt-mb)*(i/imax);
+  ctx.clearRect(0,0,W,H);ctx.strokeStyle='#888';ctx.fillStyle='#888';ctx.font='11px sans-serif';
+  ctx.beginPath();ctx.moveTo(ml,mt);ctx.lineTo(ml,H-mb);ctx.lineTo(W-mr,H-mb);ctx.stroke();
+  ctx.fillText('q (Å⁻¹)',W-mr-52,H-mb+22);ctx.save();ctx.translate(14,H/2+30);ctx.rotate(-Math.PI/2);ctx.fillText('relative intensity (XRD prior)',0,0);ctx.restore();
+  for(let t=0;t<=qmax;t+=Math.max(0.5,Math.round(qmax/8)*0.5)){ctx.fillText(t.toFixed(1),x(t)-8,H-mb+14);ctx.beginPath();ctx.moveTo(x(t),H-mb);ctx.lineTo(x(t),H-mb+4);ctx.stroke()}
+  ctx.strokeStyle='#b14820';
+  for(const r of rs){const px=x(r.q),py=y(r.intensity);ctx.beginPath();ctx.moveTo(px,H-mb);ctx.lineTo(px,py);ctx.stroke();
+    ctx.fillStyle='#333';ctx.fillText('('+r.hkls.map(h=>h.join(' ')).join(', ')+')',Math.min(px+2,W-70),Math.max(py-3,10));ctx.fillStyle='#888'}
 }
 async function dbApplyFilters(){dbFilter=dbReadFilters();dbPage=1;dbFamily=null;$('dbFamilyDetail').hidden=true;await dbLoadFamilies()}
 $('dbApply').onclick=()=>dbGuard(dbApplyFilters);

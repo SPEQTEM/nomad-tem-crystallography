@@ -115,7 +115,7 @@ PANEL = r'''
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
 <div class="db-table-scroll"><table><thead><tr><th>Use</th><th>Record</th><th>Origin</th><th>R(obs)</th><th>DOI</th><th>Aliases</th><th>Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
-<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
+<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
 </div>
 </div>
@@ -319,9 +319,10 @@ function dbShowRecord(m){
 }
 let dbMolPromise=null;
 function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}
-async function dbInspect(key){return dbPost('jobs/'+dbJob+'/inspect',{key})}
+async function dbInspect(key,supercell){return dbPost('jobs/'+dbJob+'/inspect',{key,supercell})}
 async function dbShow3D(key){
-  const data=await dbInspect(key);const $3Dmol=await dbMol();
+  const sup=[1,1,1].map((d,i)=>Math.min(4,Math.max(1,Math.round(Number([$('dbSupA'),$('dbSupB'),$('dbSupC')][i].value)||1))));
+  const data=await dbInspect(key,sup);const $3Dmol=await dbMol();
   const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
   const viewer=$3Dmol.createViewer(v,{backgroundColor:'white',width:v.clientWidth,height:v.clientHeight});
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});

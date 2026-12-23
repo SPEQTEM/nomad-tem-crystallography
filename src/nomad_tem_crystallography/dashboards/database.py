@@ -70,6 +70,7 @@ class ExportInput(BaseModel):
 class InspectInput(BaseModel):
     key: str = Field(min_length=1, max_length=200)
     q_max: float = Field(default=4.0, gt=0, le=20)
+    supercell: list[int] | None = Field(default=None, min_length=3, max_length=3)
 
 
 def _owner(user):
@@ -306,15 +307,19 @@ def _candidate(owner, job_id, key):
     return export_record(candidate, query=summary['query'], filter_string=summary['filter'])
 
 
-def _inspect(owner, job_id, key, q_max):
+def _inspect(owner, job_id, key, q_max, supercell=None):
     exported = _candidate(owner, job_id, key)
     from pymatgen.core import Structure
     from crystal_resolver.tools.powder import predict_reflections
     structure = Structure.from_str(exported['cif'], fmt='cif', primitive=False)
     reflections = predict_reflections(structure, q_max)
+    view_cif = exported['cif']
+    if supercell and any(n != 1 for n in supercell) and all(1 <= n <= 4 for n in supercell):
+        view_cif = structure.make_supercell(supercell).to(fmt='cif')
     return {
         'key': key,
-        'cif': exported['cif'],
+        'cif': view_cif,
+        'cif_supercell': supercell if view_cif != exported['cif'] else None,
         'record': exported['record'],
         'geometry': exported['geometry'],
         'reflections': [
@@ -397,4 +402,4 @@ def register_database_routes(app, login):
 
     @app.post('/database/jobs/{job_id}/inspect')
     async def inspect(job_id: UUID, query: InspectInput, user=Depends(login)):
-        return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max)
+        return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max, query.supercell)

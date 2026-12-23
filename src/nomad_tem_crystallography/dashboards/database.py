@@ -71,6 +71,8 @@ class InspectInput(BaseModel):
     key: str = Field(min_length=1, max_length=200)
     q_max: float = Field(default=4.0, gt=0, le=20)
     supercell: list[int] | None = Field(default=None, min_length=3, max_length=3)
+    zone_axis: list[int] | None = Field(default=None, min_length=3, max_length=3)
+    voltage: float = Field(default=300.0, gt=0, le=3000)
 
 
 def _owner(user):
@@ -307,7 +309,7 @@ def _candidate(owner, job_id, key):
     return export_record(candidate, query=summary['query'], filter_string=summary['filter'])
 
 
-def _inspect(owner, job_id, key, q_max, supercell=None):
+def _inspect(owner, job_id, key, q_max, supercell=None, zone_axis=None, voltage=300.0):
     exported = _candidate(owner, job_id, key)
     from pymatgen.core import Structure
     from crystal_resolver.tools.powder import predict_reflections
@@ -316,10 +318,15 @@ def _inspect(owner, job_id, key, q_max, supercell=None):
     view_cif = exported['cif']
     if supercell and any(n != 1 for n in supercell) and all(1 <= n <= 4 for n in supercell):
         view_cif = structure.make_supercell(supercell).to(fmt='cif')
+    saed = None
+    if zone_axis and any(int(n) != 0 for n in zone_axis):
+        from crystal_resolver.tools.saed import zone_axis_pattern
+        saed = zone_axis_pattern(structure, tuple(int(n) for n in zone_axis), voltage=voltage)
     return {
         'key': key,
         'cif': view_cif,
         'cif_supercell': supercell if view_cif != exported['cif'] else None,
+        'saed': saed,
         'record': exported['record'],
         'geometry': exported['geometry'],
         'reflections': [
@@ -402,4 +409,5 @@ def register_database_routes(app, login):
 
     @app.post('/database/jobs/{job_id}/inspect')
     async def inspect(job_id: UUID, query: InspectInput, user=Depends(login)):
-        return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max, query.supercell)
+        return await run_in_threadpool(_inspect, _owner(user), job_id, query.key, query.q_max,
+                                      query.supercell, query.zone_axis, query.voltage)

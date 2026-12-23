@@ -115,7 +115,7 @@ PANEL = r'''
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
 <div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Record</th><th style="text-align:left;padding:8px">Origin</th><th style="text-align:left;padding:8px">Authors</th><th style="text-align:left;padding:8px">DOI</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
-<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbProj">projection</label><select id="dbProj"><option value="perspective">perspective</option><option value="orthographic">orthographic</option></select></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
+<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbProj">projection</label><select id="dbProj"><option value="perspective">perspective</option><option value="orthographic">orthographic</option></select><label class="small muted" for="dbZoneU">zone [u v w]</label><input id="dbZoneU" type="number" value="0" style="width:44px"><input id="dbZoneV" type="number" value="0" style="width:44px"><input id="dbZoneW" type="number" value="1" style="width:44px"><button class="secondary" id="dbSaed" type="button">SAED pattern</button></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><canvas id="dbSaedPlot" width="520" height="520" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
 </div>
 </div>
@@ -324,8 +324,32 @@ function dbShowRecord(m){
   $('dbView3d').onclick=()=>dbGuard(()=>dbShow3D(m.key));
   $('dbRefl').onclick=()=>dbGuard(()=>dbShowReflections(m.key));
   $('dbProj').onchange=()=>{if(dbViewer3d){dbViewer3d.setViewStyle({style:$('dbProj').value==='orthographic'?'orthographic':'perspective'});dbViewer3d.zoomTo();dbViewer3d.render()}};
+  $('dbSaed').onclick=()=>dbGuard(()=>dbShowSaed(m.key));
 }
 let dbViewer3d=null;
+async function dbShowSaed(key){
+  const zone=[...['dbZoneU','dbZoneV','dbZoneW'].map(id=>Math.round(Number($(id).value)||0))];
+  const data=await dbPost('jobs/'+dbJob+'/inspect',{key,zone_axis:zone});
+  const spots=data.saed||[];const c=$('dbSaedPlot');c.hidden=false;
+  const dpr=window.devicePixelRatio||1;const cssW=520,cssH=520;
+  if(c.width!==cssW*dpr){c.width=cssW*dpr;c.height=cssH*dpr;c.style.width=cssW+'px';c.style.height=cssH+'px'}
+  const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  const W=cssW,H=cssH,pad=40,half=W/2;
+  const rmax=Math.max(0.1,...spots.map(s=>Math.hypot(s.x,s.y)));
+  const sc=(half-pad)/rmax;
+  ctx.clearRect(0,0,W,H);ctx.strokeStyle='#888';ctx.fillStyle='#333';ctx.font='11px sans-serif';
+  ctx.beginPath();ctx.arc(half,half,half-pad,0,2*Math.PI);ctx.stroke();
+  ctx.fillText('zone axis ['+zone.join(' ')+'] — q axis in Å⁻¹',pad,16);
+  const imax=Math.max(0.1,...spots.map(s=>s.intensity));
+  for(const s of spots){
+    const px=half+s.x*sc,py=half-s.y*sc;
+    const r=2+6*Math.sqrt(s.intensity/imax);
+    ctx.fillStyle='#b14820';ctx.beginPath();ctx.arc(px,py,r,0,2*Math.PI);ctx.fill();
+  }
+  for(const s of spots.filter(s=>s.intensity/imax>0.25)){
+    ctx.fillStyle='#333';ctx.fillText('('+s.hkl.join(' ')+')',half+s.x*sc+5,half-s.y*sc-4);
+  }
+}
 let dbMolPromise=null;
 function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}
 async function dbInspect(key,supercell){return dbPost('jobs/'+dbJob+'/inspect',{key,supercell})}

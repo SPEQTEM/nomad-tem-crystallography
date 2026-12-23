@@ -310,7 +310,7 @@ def _inspect(owner, job_id, key, q_max):
     exported = _candidate(owner, job_id, key)
     from pymatgen.core import Structure
     from crystal_resolver.tools.powder import predict_reflections
-    structure = Structure.from_str(exported['cif'], primitive=False)
+    structure = Structure.from_str(exported['cif'], fmt='cif', primitive=False)
     reflections = predict_reflections(structure, q_max)
     return {
         'key': key,

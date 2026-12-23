@@ -115,7 +115,7 @@ PANEL = r'''
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
 <div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Record</th><th style="text-align:left;padding:8px">Origin</th><th style="text-align:left;padding:8px">Authors</th><th style="text-align:left;padding:8px">DOI</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
-<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
+<div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbProj">projection</label><select id="dbProj"><option value="perspective">perspective</option><option value="orthographic">orthographic</option></select></div><div id="dbViewer3d" class="db-viewer3d" hidden></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
 </div>
 </div>
@@ -323,7 +323,9 @@ function dbShowRecord(m){
   $('dbRecordMeta').textContent=JSON.stringify(data,null,2);$('dbAliases').textContent=JSON.stringify({aliases:m.aliases,reasons:m.canonicalization_reasons},null,2);
   $('dbView3d').onclick=()=>dbGuard(()=>dbShow3D(m.key));
   $('dbRefl').onclick=()=>dbGuard(()=>dbShowReflections(m.key));
+  $('dbProj').onchange=()=>{if(dbViewer3d){dbViewer3d.setViewStyle({style:$('dbProj').value==='orthographic'?'orthographic':'perspective'});dbViewer3d.zoomTo();dbViewer3d.render()}};
 }
+let dbViewer3d=null;
 let dbMolPromise=null;
 function dbMol(){if(!dbMolPromise)dbMolPromise=new Promise((res,rej)=>{if(window.$3Dmol)return res(window.$3Dmol);const s=document.createElement('script');s.src='https://3Dmol.org/build/3Dmol-min.js';s.onload=()=>res(window.$3Dmol);s.onerror=()=>rej(Error('3Dmol.js could not be loaded from CDN'));document.head.append(s)});return dbMolPromise}
 async function dbInspect(key,supercell){return dbPost('jobs/'+dbJob+'/inspect',{key,supercell})}
@@ -335,7 +337,9 @@ async function dbShow3D(key){
   const size=()=>{const c=v.querySelector('canvas');if(c){c.width=v.clientWidth||600;c.height=v.clientHeight||420}c&&(c.style.width='100%',c.style.height='100%');viewer.resize()};
   size();
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
+  viewer.setViewStyle({style:$('dbProj').value==='orthographic'?'orthographic':'perspective'});
   viewer.zoomTo();viewer.render();
+  dbViewer3d=viewer;
   new ResizeObserver(()=>{size();viewer.zoomTo();viewer.render()}).observe(v);
 }
 let dbReflData=null,dbReflView=null;

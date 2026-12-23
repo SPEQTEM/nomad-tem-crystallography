@@ -388,11 +388,11 @@ async function dbShow3D(key,prefetch){
   const data=prefetch||await dbInspect(key,dbCurrentSupercell());const $3Dmol=await dbMol();
   const row=$('dbViewerRow');row.hidden=false;row.classList.remove('split');$('dbSaedWrap').hidden=true;
   const v=$('dbViewer3d');v.replaceChildren();
-  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
+  const viewer=$3Dmol.createViewer(v,{backgroundColor:'white',orthographic:true});
   const size=()=>{const c=v.querySelector('canvas');if(c){c.width=v.clientWidth||600;c.height=v.clientHeight||420;c.style.width='100%';c.style.height='100%'}c&&viewer.resize()};
   size();
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
-  try{viewer.setViewStyle({style:'orthographic'})}catch(e){}
+  try{viewer.setProjection('orthographic')}catch(e){}
   viewer.zoomTo();viewer.render();
   dbViewer3d=viewer;
   new ResizeObserver(()=>{size();viewer.zoomTo();viewer.render()}).observe(v);

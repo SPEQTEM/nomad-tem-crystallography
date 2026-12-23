@@ -91,7 +91,7 @@ def _read_image(payload, path):
 
 
 def _analyze_nexus(payload, dataset, sensitivity, rings=False, cx=None, cy=None,
-                   unpaired=False, refine=False, beamstop=False, dark=None, subtract=False):
+                   unpaired=False, refine=False, beamstop=False, dark=None, pad=2, subtract=False):
     image, calibration = _read_dataset(payload, dataset, auto_calibration=True)
     sx, sy = calibration['pixel_size']
     center = calibration['center_xy']
@@ -108,7 +108,7 @@ def _analyze_nexus(payload, dataset, sensitivity, rings=False, cx=None, cy=None,
             raise HTTPException(503, 'Another analysis is running; retry shortly.')
         try:
             center, source, mask, info = prepare_dp(
-                image, seed, (sx, sy), sensitivity, rings, refine, beamstop, dark, PREVIEW_SIDE
+                image, seed, (sx, sy), sensitivity, rings, refine, beamstop, dark, PREVIEW_SIDE, pad
             )
             if not refine:
                 source = 'manual' if manual else (
@@ -333,7 +333,10 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <div class="actions"><button id="autoOrigin" class="secondary">Reset guess</button><button id="runRefine">Refine center</button></div>
 <label><input id="refine" type="checkbox" checked> Refine before detection</label>
 <label><input id="beamstop" type="checkbox"> Mask beam stopper</label>
-<input id="dark" aria-label="Dark threshold in image units" type="number" step="any" placeholder="Auto · half the median" hidden>
+<div class="row" id="beamstopParams" hidden>
+<div><label for="dark">Dark threshold (image units; auto = half median)</label><input id="dark" type="number" step="any" placeholder="Auto"></div>
+<div><label for="pad">Padding (px, widens the mask)</label><input id="pad" type="number" min="0" max="50" step="1" value="2"></div>
+</div>
 <label id="bgOption" hidden><input type="checkbox" id="subtract"> Subtract radial background (SNIP)</label>
 <p class="muted small" id="fitInfo" role="status"></p></div>
 <div id="spotFilters"><label for="threshold">Relative signal ≥ <span id="thresholdLabel">10⁻³</span></label><input id="threshold" type="range" min="-8" max="0" step="0.1" value="-3"></div>
@@ -433,7 +436,7 @@ function refreshMode(){
   $('pairOption').hidden=!dp||ringMode;
   $('ringTable').hidden=!ringMode;
   $('bgOption').hidden=!ringMode;
-  $('dark').hidden=!$('beamstop').checked;
+  $('beamstopParams').hidden=!$('beamstop').checked;
   if(dp&&views&&$('cx').value===''&&$('cy').value==='')resetGuess();
 
   $('original').style.cursor=dp?'crosshair':'default';
@@ -449,7 +452,7 @@ function resetGuess(){
   const [x,y]=currentDataset().calibration.center_xy||[(views.shape[1]-1)/2,(views.shape[0]-1)/2];
   $('cx').value=x;$('cy').value=y;
 }
-for(const id of ['cx','cy','unpaired','refine','beamstop','dark','subtract'])$(id).onchange=()=>clearResult();
+for(const id of ['cx','cy','unpaired','refine','beamstop','dark','pad','subtract'])$(id).onchange=()=>clearResult();
 $('autoOrigin').onclick=()=>{resetGuess();clearResult()};
 $('runRefine').onclick=()=>{$('refine').checked=true;$('analyze').click()};
 function drawGeometry(){
@@ -516,7 +519,7 @@ function renderRings(){
 }
 
 function setControls(){
-  for(const id of ['mode','cx','cy','autoOrigin','unpaired','dark','subtract','beamstop','refine','runRefine'])$(id).disabled=busy;
+  for(const id of ['mode','cx','cy','autoOrigin','unpaired','dark','pad','subtract','beamstop','refine','runRefine'])$(id).disabled=busy;
   for(const n of $('ringRows').querySelectorAll('input'))n.disabled=busy;
 
   const p=selectedProject(),d=currentDataset();
@@ -912,7 +915,10 @@ $('analyze').onclick=()=>guarded(async()=>{
     if(center){query.set('cx',center[0]);query.set('cy',center[1])}
     query.set('refine',$('refine').checked);
     query.set('beamstop',$('beamstop').checked);
-    if($('beamstop').checked&&$('dark').value!=='')query.set('dark',$('dark').value);
+    if($('beamstop').checked){
+      if($('dark').value!=='')query.set('dark',$('dark').value);
+      query.set('pad',$('pad').value||'2');
+    }
     query.set('subtract',ringMode&&$('subtract').checked);
     query.set('rings',ringMode);query.set('unpaired',$('unpaired').checked);
   }
@@ -1000,12 +1006,12 @@ class HelloDashboardEntryPoint(DashboardEntryPoint):
                                 rings: bool = False, cx: float | None = None,
                                 cy: float | None = None, unpaired: bool = False,
                                 refine: bool = False, beamstop: bool = False,
-                                dark: float | None = None, subtract: bool = False):
+                                dark: float | None = None, pad: int = 2, subtract: bool = False):
             payload = await _payload(request)
             try:
                 return await run_in_threadpool(
                     _analyze_nexus, payload, dataset, sensitivity, rings, cx, cy, unpaired,
-                    refine, beamstop, dark, subtract
+                    refine, beamstop, dark, pad, subtract
                 )
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 raise HTTPException(400, 'Invalid NXdata calibration or analysis parameters: ' + str(exc)) from exc

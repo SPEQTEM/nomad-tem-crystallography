@@ -53,13 +53,13 @@ def _spot_center(image, seed, mask, sensitivity):
     return seed, 'seed retained: insufficient Friedel pairs'
 
 
-def prepare_dp(image, seed, steps, sensitivity, rings, refine, beamstop, dark, preview_side):
+def prepare_dp(image, seed, steps, sensitivity, rings, refine, beamstop, dark, preview_side, pad=2):
     from dataclasses import asdict
 
     mask = None
-    info = {'seed_xy': seed, 'refine': refine, 'beamstop': beamstop, 'dark_threshold': dark}
+    info = {'seed_xy': seed, 'refine': refine, 'beamstop': beamstop, 'dark_threshold': dark, 'mask_padding_px': pad}
     if beamstop:
-        mask = estimate_beam_stop_mask(image, tuple(seed), dark_threshold=dark, dilation_px=2)
+        mask = estimate_beam_stop_mask(image, tuple(seed), dark_threshold=dark, dilation_px=pad)
         info['masked_pixels'] = int(mask.sum())
         if not mask.any():
             mask = None

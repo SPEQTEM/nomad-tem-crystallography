@@ -332,10 +332,11 @@ async function dbShow3D(key){
   const data=await dbInspect(key,sup);const $3Dmol=await dbMol();
   const v=$('dbViewer3d');v.hidden=false;v.replaceChildren();
   const viewer=$3Dmol.createViewer(v,{backgroundColor:'white'});
-  viewer.setSize(v.clientWidth||600,v.clientHeight||420);
+  const size=()=>{const c=v.querySelector('canvas');if(c){c.width=v.clientWidth||600;c.height=v.clientHeight||420}c&&(c.style.width='100%',c.style.height='100%');viewer.resize()};
+  size();
   viewer.addModel(data.cif,'cif');viewer.setStyle({},{stick:{},sphere:{scale:0.3}});
   viewer.zoomTo();viewer.render();
-  new ResizeObserver(()=>{viewer.setSize(v.clientWidth,v.clientHeight);viewer.zoomTo();viewer.render()}).observe(v);
+  new ResizeObserver(()=>{size();viewer.zoomTo();viewer.render()}).observe(v);
 }
 let dbReflData=null,dbReflView=null;
 function dbDrawReflections(){

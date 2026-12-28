@@ -115,6 +115,8 @@ def _index(data):
     def serialize(hypothesis):
         out = asdict(hypothesis)
         out['support_groups'] = hypothesis.support_groups
+        out['support_families'] = hypothesis.support_families
+        out['hkl_families'] = sorted(list(family) for family in hypothesis.hkl_families)
         out['phase_label'] = phases[hypothesis.phase_index]['name']
         for match in out['matches']:
             match['peak_indices'] = [ids[i] for i in match['peak_indices']]

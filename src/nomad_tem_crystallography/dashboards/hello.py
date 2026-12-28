@@ -850,7 +850,7 @@ function showIndexing(){
     const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
     const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
     row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
-    const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_groups+' / '+indexing.reflection_group_count,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
+    const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_families+' unique · '+candidate.support_groups+' / '+indexing.reflection_group_count,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
     for(const value of values)row.insertCell().textContent=value;
   }
 }

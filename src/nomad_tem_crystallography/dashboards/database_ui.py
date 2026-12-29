@@ -26,16 +26,18 @@ CSS = r'''
 #dbFamilies th,#dbMembers th{position:static!important;background:#f0f4f7!important;font-weight:600}
 #dbFamilies th:first-child,#dbFamilies td:first-child,#dbMembers th:first-child,#dbMembers td:first-child{width:26px!important;text-align:left!important}
 #dbFamilies td,#dbMembers td{overflow-wrap:anywhere}
-#dbFamilies th:nth-child(2),#dbFamilies td:nth-child(2){width:15%}
-#dbFamilies th:nth-child(3),#dbFamilies td:nth-child(3){width:11%}
-#dbFamilies th:nth-child(4),#dbFamilies td:nth-child(4){width:19%}
-#dbFamilies th:nth-child(5),#dbFamilies td:nth-child(5),#dbFamilies th:nth-child(6),#dbFamilies td:nth-child(6){width:9%}
-#dbFamilies th:nth-child(7),#dbFamilies td:nth-child(7){width:76px}
-#dbMembers th:nth-child(2),#dbMembers td:nth-child(2){width:26%}
-#dbMembers th:nth-child(3),#dbMembers td:nth-child(3){width:10%}
-#dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:28%}
+#dbFamilies th:nth-child(2),#dbFamilies td:nth-child(2){width:12%}
+#dbFamilies th:nth-child(3),#dbFamilies td:nth-child(3){width:18%}
+#dbFamilies th:nth-child(4),#dbFamilies td:nth-child(4){width:10%}
+#dbFamilies th:nth-child(5),#dbFamilies td:nth-child(5){width:16%}
+#dbFamilies th:nth-child(6),#dbFamilies td:nth-child(6),#dbFamilies th:nth-child(7),#dbFamilies td:nth-child(7){width:8%}
+#dbFamilies th:nth-child(8),#dbFamilies td:nth-child(8){width:76px}
+#dbMembers th:nth-child(2),#dbMembers td:nth-child(2){width:18%}
+#dbMembers th:nth-child(3),#dbMembers td:nth-child(3){width:18%}
+#dbMembers th:nth-child(4),#dbMembers td:nth-child(4){width:8%}
 #dbMembers th:nth-child(5),#dbMembers td:nth-child(5){width:20%}
-#dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:76px}
+#dbMembers th:nth-child(6),#dbMembers td:nth-child(6){width:14%}
+#dbMembers th:nth-child(7),#dbMembers td:nth-child(7){width:76px}
 .db-viewer-row{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}.db-viewer-row.split{grid-template-columns:1fr 1fr}.db-viewer3d{position:relative;width:100%;height:420px;border:1px solid var(--line);border-radius:5px;overflow:hidden}.db-saed-wrap{border:1px solid var(--line);border-radius:5px;background:var(--bg);display:flex;align-items:center;justify-content:center;min-height:420px;overflow:hidden}.db-saed-wrap canvas{max-width:100%;height:auto}.db-legend{position:absolute;top:6px;right:6px;background:rgba(255,255,255,.88);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font-size:12px;display:flex;flex-direction:column;gap:2px;pointer-events:none;z-index:2}.db-legend span{display:flex;align-items:center;gap:6px}.db-swatch{width:10px;height:10px;border-radius:2px;border:1px solid #999;display:inline-block}
 .db-viewer3d canvas{display:block;position:absolute;left:0;top:0}
 #dbReflPlot{width:100%;height:260px;border:1px solid var(--line);border-radius:5px;margin-top:8px;background:var(--bg)}
@@ -109,11 +111,11 @@ PANEL = r'''
 <div>
 <section class="card compact-card"><h2>Structural families <span id="dbMatching" class="muted small"></span></h2>
 <p class="small muted">Counts refer to matching canonical records; aliases are not independent confirmations. Symmetry is computed for the family representative.</p>
-<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Composition</th><th style="text-align:left;padding:8px">Space group</th><th style="text-align:left;padding:8px">Origins</th><th style="text-align:left;padding:8px">Records</th><th style="text-align:left;padding:8px">DOIs</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbFamilies"></tbody></table></div>
+<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Composition</th><th style="text-align:left;padding:8px">Name / title</th><th style="text-align:left;padding:8px">Space group</th><th style="text-align:left;padding:8px">Origins</th><th style="text-align:left;padding:8px">Records</th><th style="text-align:left;padding:8px">DOIs</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbFamilies"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbPrev">Previous</button><span id="dbPageInfo" class="small muted"></span><button class="secondary" id="dbNext">Next</button></div>
 </section>
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
-<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Record</th><th style="text-align:left;padding:8px">Origin</th><th style="text-align:left;padding:8px">Authors</th><th style="text-align:left;padding:8px">DOI</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
+<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Record</th><th style="text-align:left;padding:8px">Name / title</th><th style="text-align:left;padding:8px">Origin</th><th style="text-align:left;padding:8px">Authors</th><th style="text-align:left;padding:8px">DOI</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbMembers"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbMemberPrev">Previous</button><span id="dbMemberPage" class="small muted"></span><button class="secondary" id="dbMemberNext">Next</button></div>
 <div id="dbRecordDetail" class="db-details" hidden><h2 id="dbRecordTitle">Record</h2><p id="dbRecordOrigin" class="small muted"></p><div id="dbRecordLinks" class="db-actions"></div><div class="db-actions"><button class="secondary" id="dbView3d" type="button">3D structure</button><button class="secondary" id="dbRefl" type="button">Reflections (q)</button><label class="small muted" for="dbSupA">cells a×b×c</label><input id="dbSupA" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupB" type="number" min="1" max="4" value="1" style="width:52px"><input id="dbSupC" type="number" min="1" max="4" value="1" style="width:52px"><label class="small muted" for="dbZoneU">zone [u v w]</label><input id="dbZoneU" type="number" value="0" style="width:44px"><input id="dbZoneV" type="number" value="0" style="width:44px"><input id="dbZoneW" type="number" value="1" style="width:44px"><button class="secondary" id="dbSaed" type="button">SAED pattern</button></div><div id="dbViewerRow" class="db-viewer-row" hidden><div id="dbViewer3d" class="db-viewer3d"></div><div id="dbSaedWrap" class="db-saed-wrap" hidden><canvas id="dbSaedPlot" width="520" height="520"></canvas></div></div><canvas id="dbReflPlot" width="900" height="260" hidden></canvas><pre id="dbRecordMeta" class="db-meta"></pre><details><summary>Database aliases and canonicalization</summary><pre id="dbAliases" class="db-meta"></pre></details></div>
 </section>
@@ -288,11 +290,11 @@ async function dbLoadFamilies(){
   for(const f of data.items){
     const row=tbody.insertRow();if(f.id===dbFamily)row.className='db-row-active';
     dbActionCell(row).append(dbCheck(f.matching_representative,(f.formula||'Unknown')+' · '+f.matching_representative));
-    dbCell(row,f.formula);dbCell(row,f.geometry.space_group||'Unknown');dbCell(row,dbOriginsText(f.matching_origin_counts)).className='db-origin';
+    dbCell(row,f.formula);dbCell(row,f.title?String(f.title).slice(0,60):'—');dbCell(row,f.geometry.space_group||'Unknown');dbCell(row,dbOriginsText(f.matching_origin_counts)).className='db-origin';
     dbCell(row,f.matching_count+' / '+f.member_count);dbCell(row,f.matching_publication_count+' / '+f.publication_count);
     dbActionCell(row).append(dbButton('Inspect',()=>dbGuard(async()=>{dbFamily=f.id;dbMemberPage=1;await dbLoadMembers()})));
   }
-  if(!data.items.length){const cell=tbody.insertRow().insertCell();cell.colSpan=7;cell.textContent='No families match the filters.'}
+  if(!data.items.length){const cell=tbody.insertRow().insertCell();cell.colSpan=8;cell.textContent='No families match the filters.'}
   $('dbPageInfo').textContent='Page '+dbPage+' / '+Math.max(1,Math.ceil(dbTotal/dbPageSize));
   dbControl();
 }
@@ -306,7 +308,7 @@ async function dbLoadMembers(){
   const tbody=$('dbMembers');tbody.replaceChildren();
   for(const m of data.items){
     const row=tbody.insertRow();dbActionCell(row).append(dbCheck(m.key,m.formula+' · '+m.key));
-    dbCell(row,m.key+(m.key===f.representative?' (representative)':''));dbCell(row,m.origin);
+    dbCell(row,m.key+(m.key===f.representative?' (representative)':''));dbCell(row,(m.metadata&&m.metadata.title)?String(m.metadata.title).slice(0,60):'—');dbCell(row,m.origin);
     dbCell(row,dbAuthorsText(m.metadata));
     const doi=dbActionCell(row);if(m.doi){const link=document.createElement('a');link.textContent=m.doi;link.href='https://doi.org/'+encodeURI(m.doi);link.target='_blank';link.rel='noopener noreferrer';doi.append(link)}else doi.textContent='—';
     dbActionCell(row).append(dbButton('Details',()=>dbShowRecord(m)));

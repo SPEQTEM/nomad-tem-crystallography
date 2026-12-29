@@ -842,9 +842,22 @@ function showIndexing(){
   $('indexResults').hidden=!indexing;
   if(!indexing)return;
   $('indexSummary').textContent=indexing.reflection_group_count+' independent observed groups · '+indexing.hypotheses.length+' hypotheses · '+indexing.solutions.length+' proposed component(s) · '+indexing.unassigned_peak_indices.length+' unassigned selected peaks (mixture interpretation).';
+  const multi=indexing.structures.length>1;
+  if(multi&&indexing.solutions.length){
+    const head=target.insertRow();const hc=head.insertCell();hc.colSpan=5;hc.textContent='Proposed components (mixture) — click to label its peaks:';hc.style.fontWeight='600';
+    for(const candidate of indexing.solutions){
+      const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
+      const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
+      row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
+      const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_families+' unique · '+candidate.support_groups+' / '+indexing.reflection_group_count,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
+      for(const value of values)row.insertCell().textContent=value;
+    }
+    const sep=target.insertRow();const sc=sep.insertCell();sc.colSpan=5;sc.textContent='All ranked hypotheses:';sc.style.fontWeight='600';
+  }
   const display=indexing.hypotheses.slice(0,20);
   if(!display.length){
-    const row=target.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.textContent='No supported zone-axis hypothesis. Check calibration, candidate CIFs and selected reflections (at least three independent groups).';return;
+    if(!multi||!indexing.solutions.length){const row=target.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.textContent='No supported zone-axis hypothesis. Check calibration, candidate CIFs and selected reflections (at least three independent groups).';}
+    return;
   }
   for(const candidate of display){
     const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;

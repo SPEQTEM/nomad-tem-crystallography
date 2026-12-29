@@ -839,7 +839,7 @@ function hklLabels(){
 }
 const PHASE_PALETTE=['#ffcb54','#31e3e1','#b48cff','#7ddb6a','#ff9866','#ff7daa','#8ecbff','#e3c31f'];
 function phaseColorMap(){const map=new Map();if(!indexing)return map;const labels=indexing.solutions&&indexing.solutions.length?indexing.solutions.map(s=>s.phase_label):[...new Set(indexing.hypotheses.map(h=>h.phase_label))];let i=0;for(const l of labels){if(!map.has(l))map.set(l,PHASE_PALETTE[i++%PHASE_PALETTE.length])}return map}
-function peakPhaseColor(i){if(!indexing)return null;const cm=phaseColorMap();const sols=indexing.solutions&&indexing.solutions.length?indexing.solutions:indexing.hypotheses;for(const h of sols){for(const m of h.matches){if(m.peak_indices.includes(i))return cm.get(h.phase_label)}}}return null}
+function peakPhaseColor(i){if(!indexing)return null;const cm=phaseColorMap();const sols=indexing.solutions&&indexing.solutions.length?indexing.solutions:indexing.hypotheses;for(const h of sols){for(const m of h.matches){if(m.peak_indices.includes(i))return cm.get(h.phase_label)}}return null}
 function renderPhaseLegend(){const el=$('phaseLegend');el.replaceChildren();if(!indexing)return;const cm=phaseColorMap();for(const [label,color] of cm){const s=document.createElement('span');const sw=document.createElement('i');sw.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;background:'+color+';border:1px solid #999;margin-right:5px';s.append(sw,document.createTextNode(label));el.append(s)}}
 function hypRow(target,candidate){
   const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;

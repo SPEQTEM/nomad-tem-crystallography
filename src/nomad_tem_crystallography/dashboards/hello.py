@@ -302,7 +302,7 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 .cif-item span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cif-item button{margin:0;padding:2px 6px}
 .candidate{cursor:pointer}.candidate:hover,.candidate.active{background:#e2f0f5}
-#indexResults h2{margin-bottom:6px} #indexResults td:first-child,#indexResults th:first-child{text-align:left}
+#indexResults h2{margin-bottom:6px} #indexResults td:first-child,#indexResults th:first-child{text-align:left} .db-legend-inline{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:6px 0} #phaseLegend span{display:inline-flex;align-items:center}
 #cifpath button{padding:5px 8px} #saved{overflow-wrap:anywhere}
 .detection-tools label{font-size:12px;margin:0 0 4px}
 .detection-tools input{max-width:90px}
@@ -363,7 +363,7 @@ button{border:1px solid var(--accent);border-radius:5px;padding:9px 13px;backgro
 <div class="scroll"><table><thead><tr><th>Use</th><th>#</th><th>q (Å⁻¹)</th><th>d (Å)</th><th>FWHM (Å⁻¹)</th><th>Height</th><th>RMS</th><th>hkl</th></tr></thead><tbody id="ringRows"></tbody></table></div></section>
 <section class="card" id="ringIndexResults" hidden><h2>Ring indexing hypotheses</h2><p id="ringIndexSummary" class="muted small"></p><p class="muted small">Powder phase matching against candidate phases; XRD intensities are approximate priors for TEM. Click a hypothesis to label rings with hkl.</p><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Matched rings</th><th>RMS q (Å⁻¹)</th><th>Score</th><th>Intensity F1</th></tr></thead><tbody id="ringHypotheses"></tbody></table></div></section>
 <section class="card" id="spotTable"><h2>Detected reflections <span class="stat" id="count"></span></h2><p class="muted small">q = 1/d; reciprocal coordinates are in Å⁻¹ and distances are in Å. Uncheck a reflection to exclude it from the exported selection.</p><div class="scroll"><table><thead><tr><th>Use</th><th>qx</th><th>qy</th><th>q</th><th>d (Å)</th><th>Relative signal</th><th>Friedel</th><th>hkl</th></tr></thead><tbody id="peaks"></tbody></table></div></section>
-<section class="card" id="indexResults" hidden><h2>Indexing hypotheses</h2><p id="indexSummary" class="muted small"></p><p class="muted small">Geometric indexing only: no structure-factor or intensity validation. Click a candidate to label matched reflections. Equivalent orientations can remain ambiguous.</p><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Zone axis [uvw]</th><th>Matched groups</th><th>RMS (Å⁻¹)</th><th>Score</th></tr></thead><tbody id="hypotheses"></tbody></table></div></section>
+<section class="card" id="indexResults" hidden><h2>Indexing hypotheses</h2><p id="indexSummary" class="muted small"></p><p class="muted small">Geometric indexing only: no structure-factor or intensity validation. Click a candidate to label matched reflections. Equivalent orientations can remain ambiguous.</p><div class="db-actions"><button id="showAllHyp" class="secondary" type="button" hidden></button></div><div id="phaseLegend" class="db-legend-inline"></div><div class="scroll"><table><thead><tr><th>CIF / phase</th><th>Zone axis [uvw]</th><th>Matched groups</th><th>RMS (Å⁻¹)</th><th>Score</th></tr></thead><tbody id="hypotheses"></tbody></table></div></section>
 </div></div></main>
 <script>
 'use strict';
@@ -372,7 +372,7 @@ const root=new URL(window.location.pathname.replace(/\/?$/, '/'),window.location
 const apiBase=window.location.pathname.replace(/\/dashboards\/[^/]+\/?$/, '')+'/api/v1';
 let blob=null, result=null, views=null, excluded=new Set(), sourceMeta=null;
 let projects=[], folder='', datasets=[], busy=false, demoMode=false;
-let cifFolder='', cifs=new Map(), indexing=null, activeHypothesis=null, cifProjectId='';
+let cifFolder='', cifs=new Map(), indexing=null, activeHypothesis=null, cifProjectId='', showAllHypotheses=false;
 const maxCifs=8,maxCifBytes=1024*1024,maxIndexPeaks=128;
 const cifName=name=>/\.cif$/i.test(name);
 const maxBytes=64*1024*1024;
@@ -749,7 +749,7 @@ function syncCifProjects(){
   cifProjectId=next;
 }
 function clearIndexing(){
-  indexing=null;activeHypothesis=null;$('indexResults').hidden=true;$('hypotheses').replaceChildren();$('indexSummary').textContent='';
+  indexing=null;activeHypothesis=null;showAllHypotheses=false;$('indexResults').hidden=true;$('hypotheses').replaceChildren();$('indexSummary').textContent='';$('phaseLegend').replaceChildren();
   $('ringIndexResults').hidden=true;$('ringHypotheses').replaceChildren();$('ringIndexSummary').textContent='';
 }
 function invalidateIndexing(){
@@ -837,36 +837,38 @@ function hklLabels(){
   }
   return labels;
 }
+const PHASE_PALETTE=['#ffcb54','#31e3e1','#b48cff','#7ddb6a','#ff9866','#ff7daa','#8ecbff','#e3c31f'];
+function phaseColorMap(){const map=new Map();if(!indexing)return map;const labels=indexing.solutions&&indexing.solutions.length?indexing.solutions.map(s=>s.phase_label):[...new Set(indexing.hypotheses.map(h=>h.phase_label))];let i=0;for(const l of labels){if(!map.has(l))map.set(l,PHASE_PALETTE[i++%PHASE_PALETTE.length])}return map}
+function peakPhaseColor(i){if(!indexing)return null;const cm=phaseColorMap();const sols=indexing.solutions&&indexing.solutions.length?indexing.solutions:indexing.hypotheses;for(const h of sols){for(const m of h.matches){if(m.peak_indices.includes(i))return cm.get(h.phase_label)}}}return null}
+function renderPhaseLegend(){const el=$('phaseLegend');el.replaceChildren();if(!indexing)return;const cm=phaseColorMap();for(const [label,color] of cm){const s=document.createElement('span');const sw=document.createElement('i');sw.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;background:'+color+';border:1px solid #999;margin-right:5px';s.append(sw,document.createTextNode(label));el.append(s)}}
+function hypRow(target,candidate){
+  const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
+  const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
+  row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
+  const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_families+' unique families · '+candidate.support_groups+'/'+indexing.reflection_group_count+' groups · '+candidate.matched_peak_count+' peaks',candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
+  for(const value of values)row.insertCell().textContent=value;
+}
+function sectionHead(target,text,bg){const r=target.insertRow();const c=r.insertCell();c.colSpan=5;c.textContent=text;c.style.fontWeight='600';c.style.background=bg}
 function showIndexing(){
   const target=$('hypotheses');target.replaceChildren();
   $('indexResults').hidden=!indexing;
+  renderPhaseLegend();
   if(!indexing)return;
   $('indexSummary').textContent=indexing.reflection_group_count+' independent observed groups · '+indexing.hypotheses.length+' hypotheses · '+indexing.solutions.length+' proposed component(s) · '+indexing.unassigned_peak_indices.length+' unassigned selected peaks (mixture interpretation).';
+  const best=new Map();
+  for(const h of indexing.hypotheses){const k=h.phase_label+'|'+(h.formula||'');const cur=best.get(k);if(!cur||h.score>cur.score||(h.score===cur.score&&h.support_families>cur.support_families))best.set(k,h)}
+  const ranked=[...best.values()].sort((a,b)=>b.score-a.score||b.support_families-a.support_families);
+  $('showAllHyp').hidden=indexing.hypotheses.length<=best.size;
+  $('showAllHyp').textContent=showAllHypotheses?'Hide equivalent orientations':'Show all '+indexing.hypotheses.length+' hypotheses (incl. equivalent zone axes)';
+  if(ranked.length){sectionHead(target,'Best match per candidate CIF:','#e2f0f5');for(const c of ranked)hypRow(target,c)}
   const multi=indexing.structures.length>1;
-  if(multi&&indexing.solutions.length){
-    const head=target.insertRow();const hc=head.insertCell();hc.colSpan=5;hc.textContent='Proposed components (mixture) — click to label its peaks:';hc.style.fontWeight='600';hc.style.background='#e2f0f5';
-    for(const candidate of indexing.solutions){
-      const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
-      const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
-      row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
-      const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_families+' unique families · '+candidate.support_groups+'/'+indexing.reflection_group_count+' groups · '+candidate.matched_peak_count+' peaks',candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
-      for(const value of values)row.insertCell().textContent=value;
-    }
-    const sep=target.insertRow();const sc=sep.insertCell();sc.colSpan=5;sc.textContent='All ranked hypotheses:';sc.style.fontWeight='600';sc.style.background='#f0f4f7';
+  if(multi&&indexing.solutions.length){sectionHead(target,'Proposed mixture components — click to label its peaks:','#e2f0f5');for(const c of indexing.solutions)hypRow(target,c)}
+  if(!ranked.length&&!(multi&&indexing.solutions.length)){
+    const row=target.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.textContent='No supported zone-axis hypothesis. Check calibration, candidate CIFs and selected reflections (at least three independent groups).';return;
   }
-  const display=indexing.hypotheses.slice(0,20);
-  if(!display.length){
-    if(!multi||!indexing.solutions.length){const row=target.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.textContent='No supported zone-axis hypothesis. Check calibration, candidate CIFs and selected reflections (at least three independent groups).';}
-    return;
-  }
-  for(const candidate of display){
-    const row=target.insertRow();row.className='candidate'+(candidate===activeHypothesis?' active':'');row.tabIndex=0;
-    const activate=()=>{if(busy)return;activeHypothesis=candidate;showIndexing();render()};
-    row.onclick=activate;row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};
-    const values=[candidate.phase_label+' · '+candidate.formula,'['+candidate.zone_axis.join(' ')+']',candidate.support_families+' unique · '+candidate.support_groups+' / '+indexing.reflection_group_count,candidate.rms_q_error.toFixed(5),candidate.score.toFixed(2)];
-    for(const value of values)row.insertCell().textContent=value;
-  }
+  if(showAllHypotheses){sectionHead(target,'All ranked hypotheses:','#f0f4f7');for(const c of indexing.hypotheses)hypRow(target,c)}
 }
+$('showAllHyp').onclick=()=>{showAllHypotheses=!showAllHypotheses;showIndexing()};
 function showRingIndexing(){
   const target=$('ringHypotheses');target.replaceChildren();
   $('ringIndexResults').hidden=!indexing||!result?.rings;
@@ -915,7 +917,7 @@ $('index').onclick=()=>guarded(async()=>{
 });
 function draw(id,preview){const canvas=$(id);canvas.width=preview.width;canvas.height=preview.height;const ctx=canvas.getContext('2d');const data=atob(preview.pixels);const im=ctx.createImageData(preview.width,preview.height);for(let i=0;i<data.length;i++){const v=data.charCodeAt(i);im.data.set([v,v,v,255],i*4)}ctx.putImageData(im,0,0);return ctx}
 function selected(p,i){return p.relative>=Math.pow(10,Number($('threshold').value))&&!excluded.has(i)}
-function render(){if(result?.rings){renderRings();drawGeometry();return}const threshold=Math.pow(10,Number($('threshold').value));$('thresholdLabel').textContent=threshold.toExponential(1);if(!result)return;const labels=hklLabels();draw('original',result.image);drawGeometry();const ctx=draw('fft',result.reciprocal);const scale=result.reciprocal.step;ctx.strokeStyle='#ffcb54';ctx.lineWidth=1;const [cx,cy]=result.center;ctx.beginPath();ctx.moveTo(cx/scale-5,cy/scale);ctx.lineTo(cx/scale+5,cy/scale);ctx.moveTo(cx/scale,cy/scale-5);ctx.lineTo(cx/scale,cy/scale+5);ctx.stroke();const rows=$('peaks');rows.replaceChildren();let visible=0,used=0;result.peaks.forEach((p,i)=>{if(p.relative<threshold)return;visible++;const use=selected(p,i);if(use)used++;ctx.strokeStyle=labels.has(i)?'#ffcb54':use?(p.friedel==='unpaired'?'#ff9866':'#31e3e1'):'#aaa';ctx.beginPath();ctx.arc(p.x/scale,p.y/scale,4,0,2*Math.PI);ctx.stroke();if(labels.has(i)){ctx.fillStyle='#ffcb54';ctx.font='11px sans-serif';ctx.fillText('('+labels.get(i)+')',p.x/scale+6,p.y/scale-5)}const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=use;check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};td.append(check);tr.append(td);for(const v of [p.qx.toFixed(5),p.qy.toFixed(5),p.q.toFixed(5),p.q>0?(1/p.q).toFixed(4):'—',p.relative.toExponential(3),p.friedel,labels.get(i)||'—']){const cell=document.createElement('td');cell.textContent=v;tr.append(cell)}rows.append(tr)});$('count').textContent=used+' selected / '+result.peaks.length+' detected';$('summary').textContent=result.shape.join(' × ')+' original pixels · '+visible+' above relative threshold / '+result.peaks.length+' retained · '+result.unpaired_count+' unpaired · '+result.rejected_count+' rejected · center: '+result.center_source+' ('+result.center.map(v=>v.toFixed(2)).join(', ')+')';setControls()}
+function render(){if(result?.rings){renderRings();drawGeometry();return}const threshold=Math.pow(10,Number($('threshold').value));$('thresholdLabel').textContent=threshold.toExponential(1);if(!result)return;const labels=hklLabels();draw('original',result.image);drawGeometry();const ctx=draw('fft',result.reciprocal);const scale=result.reciprocal.step;ctx.strokeStyle='#ffcb54';ctx.lineWidth=1;const [cx,cy]=result.center;ctx.beginPath();ctx.moveTo(cx/scale-5,cy/scale);ctx.lineTo(cx/scale+5,cy/scale);ctx.moveTo(cx/scale,cy/scale-5);ctx.lineTo(cx/scale,cy/scale+5);ctx.stroke();const rows=$('peaks');rows.replaceChildren();let visible=0,used=0;result.peaks.forEach((p,i)=>{if(p.relative<threshold)return;visible++;const use=selected(p,i);if(use)used++;const ph=peakPhaseColor(i);ctx.strokeStyle=ph||(labels.has(i)?'#ffcb54':use?(p.friedel==='unpaired'?'#ff9866':'#31e3e1'):'#aaa');ctx.beginPath();ctx.arc(p.x/scale,p.y/scale,4,0,2*Math.PI);ctx.stroke();if(labels.has(i)){ctx.fillStyle=ph||'#ffcb54';ctx.font='11px sans-serif';ctx.fillText('('+labels.get(i)+')',p.x/scale+6,p.y/scale-5)}const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=use;check.onchange=()=>{check.checked?excluded.delete(i):excluded.add(i);invalidateIndexing()};td.append(check);tr.append(td);for(const v of [p.qx.toFixed(5),p.qy.toFixed(5),p.q.toFixed(5),p.q>0?(1/p.q).toFixed(4):'—',p.relative.toExponential(3),p.friedel,labels.get(i)||'—']){const cell=document.createElement('td');cell.textContent=v;tr.append(cell)}rows.append(tr)});$('count').textContent=used+' selected / '+result.peaks.length+' detected';$('summary').textContent=result.shape.join(' × ')+' original pixels · '+visible+' above relative threshold / '+result.peaks.length+' retained · '+result.unpaired_count+' unpaired · '+result.rejected_count+' rejected · center: '+result.center_source+' ('+result.center.map(v=>v.toFixed(2)).join(', ')+')';setControls()}
 $('threshold').oninput=invalidateIndexing;$('reset').onclick=()=>{excluded.clear();invalidateIndexing()};
 $('analyze').onclick=()=>guarded(async()=>{
   const demo=demoMode,sensitivity=$('sensitivity').value;

@@ -116,6 +116,7 @@ def _index(data):
         out = asdict(hypothesis)
         out['support_groups'] = hypothesis.support_groups
         out['support_families'] = hypothesis.support_families
+        out['matched_peak_count'] = len(hypothesis.matched_peak_indices)
         out['hkl_families'] = sorted(list(family) for family in hypothesis.hkl_families)
         out['phase_label'] = phases[hypothesis.phase_index]['name']
         for match in out['matches']:

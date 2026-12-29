@@ -111,7 +111,7 @@ PANEL = r'''
 <div>
 <section class="card compact-card"><h2>Structural families <span id="dbMatching" class="muted small"></span></h2>
 <p class="small muted">Counts refer to matching canonical records; aliases are not independent confirmations. Symmetry is computed for the family representative.</p>
-<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Composition</th><th style="text-align:left;padding:8px">Name / title</th><th style="text-align:left;padding:8px">Space group</th><th style="text-align:left;padding:8px">Origins</th><th style="text-align:left;padding:8px">Records</th><th style="text-align:left;padding:8px">DOIs</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbFamilies"></tbody></table></div>
+<div class="db-table-scroll"><table><thead><tr><th style="text-align:left;padding:8px">Use</th><th style="text-align:left;padding:8px">Composition</th><th style="text-align:left;padding:8px">Structure type / name</th><th style="text-align:left;padding:8px">Space group</th><th style="text-align:left;padding:8px">Origins</th><th style="text-align:left;padding:8px">Records</th><th style="text-align:left;padding:8px">DOIs</th><th style="text-align:left;padding:8px">Inspect</th></tr></thead><tbody id="dbFamilies"></tbody></table></div>
 <div class="db-page"><button class="secondary" id="dbPrev">Previous</button><span id="dbPageInfo" class="small muted"></span><button class="secondary" id="dbNext">Next</button></div>
 </section>
 <section class="card compact-card" id="dbFamilyDetail" hidden><h2 id="dbFamilyTitle">Family</h2><p id="dbGeometry" class="muted"></p><p id="dbFamilyCounts" class="small muted"></p>
@@ -290,7 +290,10 @@ async function dbLoadFamilies(){
   for(const f of data.items){
     const row=tbody.insertRow();if(f.id===dbFamily)row.className='db-row-active';
     dbActionCell(row).append(dbCheck(f.matching_representative,(f.formula||'Unknown')+' · '+f.matching_representative));
-    dbCell(row,f.formula);dbCell(row,f.title?String(f.title).slice(0,60):'—');dbCell(row,f.geometry.space_group||'Unknown');dbCell(row,dbOriginsText(f.matching_origin_counts)).className='db-origin';
+    dbCell(row,f.formula);
+    const typeCell=dbCell(row,f.prototype&&f.prototype.text?f.prototype.text:(f.title?String(f.title).slice(0,60):'—'));
+    if(f.prototype&&f.prototype.label)typeCell.title='AFLOW '+f.prototype.label+(f.prototype.candidates&&f.prototype.candidates.length>1?' ('+f.prototype.candidates.length+' candidates)':'');
+    dbCell(row,f.geometry.space_group||'Unknown');dbCell(row,dbOriginsText(f.matching_origin_counts)).className='db-origin';
     dbCell(row,f.matching_count+' / '+f.member_count);dbCell(row,f.matching_publication_count+' / '+f.publication_count);
     dbActionCell(row).append(dbButton('Inspect',()=>dbGuard(async()=>{dbFamily=f.id;dbMemberPage=1;await dbLoadMembers()})));
   }
